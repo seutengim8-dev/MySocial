@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#10172a">
+<title>MySocial Admin</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#111a2e;--panel2:#17223a;--line:#263653;--text:#edf3ff;--muted:#91a3c2;--blue:#718cff;--cyan:#54d6d0;--red:#f16d7a;--green:#57d6a0;--amber:#eabf69}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 10% 0%,#1a2a4b 0,transparent 35%),var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,sans-serif}.wrap{max-width:1120px;margin:auto;padding:28px 18px 60px}.top{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:22px}.brand{font-size:22px;font-weight:850;letter-spacing:-.5px}.brand small{display:block;color:var(--muted);font-size:12px;font-weight:500;letter-spacing:0}.top-actions,.actions{display:flex;gap:8px;flex-wrap:wrap}button{border:1px solid transparent;border-radius:11px;padding:10px 14px;background:linear-gradient(120deg,var(--blue),#8a72ed);color:white;font:inherit;font-weight:700;cursor:pointer}button.secondary{background:var(--panel2);border-color:var(--line);color:var(--text)}button.danger{background:#542b3b;border-color:#824052;color:#ffdce2}button.good{background:#174b43;border-color:#286e60;color:#d9fff2}button:disabled{opacity:.5;cursor:not-allowed}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:16px}.notice{color:var(--muted);font-size:13px}.status{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:99px;background:#1b2943;color:#b9c9e8;font-size:12px;font-weight:700}.status.open{background:#4a3920;color:#ffe0a0}.status.resolved{background:#17463e;color:#b8ffe9}.status.dismissed{background:#30364b;color:#d0d8ee}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.stat{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:15px}.stat b{display:block;font-size:25px;margin-top:4px}.muted{color:var(--muted)}.report{border:1px solid var(--line);background:#0e1729;border-radius:15px;padding:16px;margin-top:12px}.report-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.report h3{font-size:15px;margin:0 0 6px}.reason{white-space:pre-wrap;overflow-wrap:anywhere;margin:14px 0}.meta{font-size:12px;color:var(--muted)}.empty{text-align:center;padding:35px;color:var(--muted)}.error{color:#ff9eaa}.hidden{display:none!important}.loading{opacity:.7}.reel-link{color:var(--cyan);overflow-wrap:anywhere}.divider{height:1px;background:var(--line);margin:14px 0}@media(max-width:650px){.wrap{padding:18px 12px 40px}.top{align-items:flex-start;flex-direction:column}.stats{grid-template-columns:1fr}.report-head{flex-direction:column}.actions button{flex:1}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header class="top"><div class="brand">MySocial Admin<small>운영자 전용 대시보드</small></div><div class="top-actions"><button class="secondary" id="refreshBtn">새로고침</button><button class="secondary" id="homeBtn">MySocial로</button></div></header>
+<section class="panel" id="sessionPanel"><strong id="sessionTitle">관리자 권한 확인 중…</strong><p class="notice" id="sessionInfo">로그인 세션과 운영자 권한을 확인하고 있어.</p></section>
+<section id="dashboard" class="hidden">
+ <div class="stats">
+  <div class="stat"><span class="muted">전체 신고 (최근 최대 200건)</span><b id="totalCount">—</b></div>
+  <div class="stat"><span class="muted">미처리 신고</span><b id="openCount">—</b></div>
+  <div class="stat"><span class="muted">처리 완료 / 기각</span><b id="closedCount">—</b></div>
+ </div>
+ <section class="panel" style="margin-top:16px">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h2 style="margin:0">신고 관리</h2><p class="notice" style="margin:4px 0 0">신고 사유와 신고 대상만 표시돼. 개인 1:1 대화 내용은 표시하지 않아.</p></div><span class="status">ADMIN</span></div>
+  <div id="reportList"><div class="empty">신고 목록을 불러오는 중…</div></div>
+ </section>
+</section>
+<div id="toast" class="panel hidden" role="status"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let currentUser=null, reports=[];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(url,options={}){
+ const res=await fetch(url,{...options,credentials:'same-origin',headers:{'Content-Type':'application/json',...(options.headers||{})}});
+ let data={};try{data=await res.json()}catch{}
+ if(!res.ok)throw new Error(data.error||`요청 실패 (${res.status})`);
+ return data;
+}
+function toast(message,isError=false){const el=$('toast');el.textContent=message;el.classList.remove('hidden');el.style.borderColor=isError?'#824052':'#286e60';setTimeout(()=>el.classList.add('hidden'),4000)}
+function statusLabel(status){return status==='resolved'?'처리 완료':status==='dismissed'?'기각':'미처리'}
+async function boot(){
+ $('sessionTitle').textContent='관리자 권한 확인 중…';$('sessionInfo').textContent='로그인 세션을 확인하고 있어.';$('dashboard').classList.add('hidden');
+ try{
+  const me=await api('/api/me');currentUser=me.user;
+  if(!currentUser||currentUser.role!=='admin')throw new Error('관리자 권한이 없어. ADMIN_EMAILS에 등록된 이메일로 인증 로그인해 줘.');
+  $('sessionTitle').textContent='접속 완료 · '+(currentUser.display_name||'운영자');$('sessionInfo').textContent='관리자 권한이 확인됐어. 필요한 운영 작업만 진행해 줘.';$('dashboard').classList.remove('hidden');await loadReports();
+ }catch(e){$('sessionTitle').textContent='접속할 수 없어';$('sessionInfo').textContent=e.message;$('sessionInfo').className='notice error';}
+}
+async function loadReports(){
+ $('reportList').innerHTML='<div class="empty">신고 목록을 불러오는 중…</div>';
+ try{const data=await api('/api/admin/reports');reports=Array.isArray(data.reports)?data.reports:[];renderReports();}
+ catch(e){$('reportList').innerHTML=`<div class="empty error">${esc(e.message)}</div>`;}
+}
+function renderReports(){
+ const open=reports.filter(r=>(r.status||'open')==='open').length;
+ $('totalCount').textContent=reports.length;$('openCount').textContent=open;$('closedCount').textContent=reports.length-open;
+ if(!reports.length){$('reportList').innerHTML='<div class="empty">접수된 신고가 없어.</div>';return;}
+ $('reportList').innerHTML=reports.map(r=>{
+  const st=r.status||'open';
+  const reel=r.reel?`<div class="meta">관련 릴스: <a class="reel-link" href="${esc(r.reel.url)}" target="_blank" rel="noopener noreferrer">${esc(r.reel.caption||'릴스 열기')}</a></div>`:'';
+  const reelDelete=r.reel?`<button class="danger" data-delete-reel="${esc(r.reel.id)}">관련 릴스 삭제</button>`:'';
+  const suspendLabel=r.suspended?'계정 정지 해제':'계정 정지';
+  const suspendBtn=r.reportedId?`<button class="danger" data-suspend="${esc(r.reportedId)}" data-suspended="${r.suspended?'1':'0'}" ${r.suspended?'':' '}>${suspendLabel}</button>`:'';
+  const actions=st==='open'?`<button class="good" data-status="resolved" data-id="${esc(r.id)}">처리 완료</button><button class="secondary" data-status="dismissed" data-id="${esc(r.id)}">신고 기각</button>`:`<button class="secondary" data-status="open" data-id="${esc(r.id)}">미처리로 되돌리기</button>`;
+  return `<article class="report"><div class="report-head"><div><h3>신고 대상: ${esc(r.reported)}</h3><div class="meta">신고자: ${esc(r.reporter)} · ${esc(r.created_at||'')}</div></div><span class="status ${esc(st)}">${statusLabel(st)}</span></div><div class="reason">${esc(r.reason)}</div>${reel}<div class="divider"></div><div class="actions">${actions}${suspendBtn}${reelDelete}</div></article>`;
+ }).join('');
+}
+$('reportList').addEventListener('click',async e=>{
+ const statusBtn=e.target.closest('[data-status]');
+ const suspendBtn=e.target.closest('[data-suspend]');
+ const deleteBtn=e.target.closest('[data-delete-reel]');
+ try{
+  if(statusBtn){statusBtn.disabled=true;await api('/api/admin/reports/'+encodeURIComponent(statusBtn.dataset.id),{method:'PATCH',body:JSON.stringify({status:statusBtn.dataset.status})});toast('신고 상태를 변경했어.');await loadReports();}
+  else if(suspendBtn){const was=suspendBtn.dataset.suspended==='1';const label=was?'계정 정지를 해제할까?':'이 계정을 정지할까?';if(!confirm(label))return;suspendBtn.disabled=true;await api('/api/admin/users/'+encodeURIComponent(suspendBtn.dataset.suspend)+'/suspend',{method:'POST',body:JSON.stringify({suspended:!was})});toast(was?'계정 정지를 해제했어.':'계정을 정지했어.');await loadReports();}
+  else if(deleteBtn){if(!confirm('관련 릴스를 삭제할까? 삭제하면 복구할 수 없어.'))return;deleteBtn.disabled=true;await api('/api/reels/'+encodeURIComponent(deleteBtn.dataset.deleteReel),{method:'DELETE'});toast('릴스를 삭제했어.');await loadReports();}
+ }catch(err){toast(err.message,true);if(statusBtn)statusBtn.disabled=false;if(suspendBtn)suspendBtn.disabled=false;if(deleteBtn)deleteBtn.disabled=false;}
+});
+$('refreshBtn').addEventListener('click',boot);
+$('homeBtn').addEventListener('click',()=>location.href='/');
+boot();
+</script>
+</body>
+</html>
