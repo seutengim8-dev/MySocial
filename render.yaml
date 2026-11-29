@@ -43,3 +43,14 @@ services:
         sync: false
       - key: TURN_CREDENTIAL
         sync: false
+      # 로그인 이메일 인증번호 발송 (없으면 로그인이 막힘)
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      # 약관/개인정보 처리방침에 표시되는 문의 이메일
+      - key: CONTACT_EMAIL
+        sync: false
+      # 신고를 처리할 운영자 이메일 (쉼표로 여러 개 가능)
+      - key: ADMIN_EMAILS
+        sync: false
