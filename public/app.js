@@ -1,4 +1,4 @@
-const $=id=>document.getElementById(id);let me=null,users=[],active=null,groups=[],activeGroup=null,poll,rtc=null,callId=null,callRole=null,remoteIceSeen=0,muted=false,seenIncoming=null;
+const $=id=>document.getElementById(id);let me=null,users=[],searchResults=[],searchSeq=0,active=null,groups=[],activeGroup=null,poll,rtc=null,callId=null,callRole=null,remoteIceSeen=0,muted=false,seenIncoming=null;
 async function api(url,opt={}){let r=await fetch(url,{...opt,headers:{"Content-Type":"application/json",...(opt.headers||{})}}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"요청 실패");return d}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function toast(t){$("toasts").textContent=t;$("toasts").className="toast";setTimeout(()=>$("toasts").className="",2500)}
@@ -27,7 +27,7 @@ async function registerNativePush(){
  }catch(e){console.warn('Native push 초기화 실패:',e.message)}
 }
 function enter(){ if("serviceWorker"in navigator){navigator.serviceWorker.register("/sw.js").then(()=>syncExistingPush()).catch(()=>{});} registerNativePush(); $("authView").classList.add("hidden");$("appView").classList.remove("hidden");$("topName").textContent=me.display_name;$("meName").textContent=me.display_name;$("adminBtn").classList.toggle("hidden",me.role!=="admin");refresh();clearInterval(poll);poll=setInterval(()=>{refresh(false);if(active)loadDM();else if(activeGroup)chooseGroup(activeGroup);else if($("chatTitle").textContent==="나와의 채팅")loadSelfNotes();heartbeat();checkCallInbox();syncCall();refreshPresence()},2500)}
-async function refresh(){try{let [u,g]=await Promise.all([api("/api/users"),api("/api/groups")]);users=u.users;groups=g.groups;renderUsers();renderGroups();renderRecent()}catch{}}
+async function refresh(){try{let g=await api("/api/groups");groups=g.groups;renderUsers();renderGroups();renderRecent()}catch{}}
 async function login(){$("signupExtra").classList.add("hidden");try{const d=await api("/api/login",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value})});if(d.user){me=d.user;enter();return}if(d.requiresEmailVerification){$("otpBox").classList.remove("hidden");$("authMsg").textContent=d.message||"인증번호를 보냈어.";$("otpCode").value="";$("otpCode").focus()}}catch(e){$("authMsg").textContent=e.message}}
 $("signIn").onclick=login;
 $("signUp").onclick=async()=>{
@@ -38,14 +38,30 @@ $("signUp").onclick=async()=>{
 $("otpVerify").onclick=async()=>{try{me=(await api("/api/login/verify",{method:"POST",body:JSON.stringify({code:$("otpCode").value.trim()})})).user;enter()}catch(e){$("authMsg").textContent=e.message}};
 $("otpResend").onclick=async()=>{try{const d=await api("/api/login/resend",{method:"POST"});$("authMsg").textContent=d.message||"다시 보냈어."}catch(e){$("authMsg").textContent=e.message}};
 $("logoutBtn").onclick=async()=>{await api("/api/logout",{method:"POST"});location.reload()};
-function renderOperators(){const ops=users.filter(u=>u.role==="admin");$("operatorSection").classList.toggle("hidden",!ops.length);$("operatorList").innerHTML=ops.map(u=>`<div class="userrow" data-op="${u.id}"><div class="avatar">🛡️</div><div class="meta"><strong>${esc(u.display_name)}</strong></div></div>`).join("");document.querySelectorAll("[data-op]").forEach(x=>x.onclick=()=>choose(users.find(u=>u.id===x.dataset.op)))}
-function renderUsers(){renderOperators();let term=$("userSearch").value.toLowerCase();$("userList").innerHTML=users.filter(u=>u.display_name.toLowerCase().includes(term)).map(u=>`<div class="userrow" data-u="${u.id}"><div class="avatar">${esc(u.profile?.avatar_emoji||u.display_name[0])}</div><div class="meta"><strong>${esc(u.display_name)}</strong><small class="preview">${onlineIds?.has(u.id)?"🟢 온라인":"⚪ 오프라인"} · ${esc(u.profile?.bio||"대화 시작하기")}</small></div></div>`).join("")||'<p class="sub">검색 결과가 없어.</p>';document.querySelectorAll("[data-u]").forEach(x=>x.onclick=()=>choose(users.find(u=>u.id===x.dataset.u)))}
-$("userSearch").oninput=renderUsers;
+function renderOperators(){const ops=searchResults.filter(u=>u.role==="admin");$("operatorSection").classList.toggle("hidden",!ops.length);$("operatorList").innerHTML=ops.map(u=>`<div class="userrow" data-op="${u.id}"><div class="avatar">🛡️</div><div class="meta"><strong>${esc(u.display_name)}</strong></div></div>`).join("");document.querySelectorAll("[data-op]").forEach(x=>x.onclick=()=>choose(searchResults.find(u=>u.id===x.dataset.op)))}
+function renderUsers(){
+ renderOperators();const term=$("userSearch").value.trim();
+ if(!term){$("userList").innerHTML='<p class="sub">사용자 이름을 검색하면 결과가 표시돼.</p>';return;}
+ $("userList").innerHTML=searchResults.map(u=>'<div class="userrow" data-u="'+u.id+'"><div class="avatar">'+esc(u.profile?.avatar_emoji||u.display_name[0])+'</div><div class="meta"><strong>'+esc(u.display_name)+'</strong><small class="preview">'+(onlineIds?.has(u.id)?"🟢 온라인":"⚪ 오프라인")+' · '+esc(u.profile?.bio||"대화 시작하기")+'</small></div></div>').join("")||'<p class="sub">검색 결과가 없어.</p>';
+ document.querySelectorAll("[data-u]").forEach(x=>x.onclick=()=>choose(searchResults.find(u=>u.id===x.dataset.u)));
+}
+$("userSearch").oninput=async()=>{
+ const term=$("userSearch").value.trim(),seq=++searchSeq;
+ if(!term){searchResults=[];renderUsers();return;}
+ $("userList").innerHTML='<p class="sub">검색 중...</p>';
+ try{const d=await api("/api/users?search="+encodeURIComponent(term));if(seq!==searchSeq)return;searchResults=d.users;users=[...new Map([...users,...searchResults].map(u=>[u.id,u])).values()];renderUsers()}
+ catch(e){if(seq===searchSeq)$("userList").innerHTML='<p class="sub">검색을 불러오지 못했어.</p>'}
+};
 // 모바일: 목록 화면 ↔ 채팅 화면 전환 (데스크톱에서는 CSS가 두 패널을 같이 보여줌)
 function openChat(){$("appView").classList.add("chat-open")}
 $("backBtn").onclick=()=>{active=null;activeGroup=null;$("chatTitle").textContent="대화를 선택해 줘";$("chatSub").textContent="대화 상대를 선택해";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.add("hidden"));$("messageInput").disabled=$("sendBtn").disabled=$("attachBtn").disabled=true;$("messages").innerHTML='<div class="empty">대화 상대를 선택하면 대화를 시작할 수 있어.</div>';$("appView").classList.remove("chat-open")};
 function renderGroups(){$("groupList").innerHTML=groups.map(g=>`<div class="userrow" data-g="${g.id}">👥 ${esc(g.name)}</div>`).join("")||'<p class="sub">그룹이 없어.</p>';document.querySelectorAll("[data-g]").forEach(x=>x.onclick=()=>chooseGroup(groups.find(g=>g.id===x.dataset.g)))}
-async function renderRecent(){let out=[];for(const u of users){try{let ms=(await api("/api/messages/"+u.id)).messages,m=ms.at(-1);if(m)out.push({u,m})}catch{}}$("conversationList").innerHTML=out.sort((a,b)=>b.m.created_at.localeCompare(a.m.created_at)).map(x=>`<div class="userrow" data-r="${x.u.id}"><div class="avatar">${esc(x.u.display_name[0])}</div><div class="meta"><strong>${esc(x.u.display_name)}</strong><small class="preview">${esc(x.m.content)}</small></div></div>`).join("")||"대화가 아직 없어.";document.querySelectorAll("[data-r]").forEach(x=>x.onclick=()=>choose(users.find(u=>u.id===x.dataset.r)))}
+async function renderRecent(){
+ let out=[];
+ try{const d=await api("/api/conversations");out=d.conversations.filter(c=>c.person&&c.last).map(c=>({u:c.person,m:c.last}));users=[...new Map([...users,...out.map(x=>x.u)].map(u=>[u.id,u])).values()]}catch{}
+ $("conversationList").innerHTML=out.sort((a,b)=>b.m.created_at.localeCompare(a.m.created_at)).map(x=>'<div class="userrow" data-r="'+x.u.id+'"><div class="avatar">'+esc(x.u.display_name[0])+'</div><div class="meta"><strong>'+esc(x.u.display_name)+'</strong><small class="preview">'+esc(x.m.content)+'</small></div></div>').join("")||"대화가 아직 없어.";
+ document.querySelectorAll("[data-r]").forEach(x=>x.onclick=()=>choose(out.find(v=>v.u.id===x.dataset.r)?.u));
+}
 async function choose(u){if(!u)return;openChat();active=u;activeGroup=null;$("chatTitle").textContent=u.display_name;$("chatSub").textContent=u.role==="admin"?"운영자":"메시지";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.remove("hidden"));$("messageInput").disabled=$("sendBtn").disabled=$("attachBtn").disabled=false;await loadDM()}
 async function chooseGroup(g){if(!g)return;openChat();activeGroup=g;active=null;$("chatTitle").textContent="👥 "+g.name;$("chatSub").textContent=g.members.length+"명";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.add("hidden"));$("attachBtn").disabled=true;$("messageInput").disabled=$("sendBtn").disabled=false;let d=await api(`/api/groups/${g.id}/messages`);paint(d.messages,true)}
 async function loadDM(){if(!active)return;paint((await api("/api/messages/"+active.id)).messages)}
@@ -144,7 +160,7 @@ let onlineIds=new Set(),knownUnread=new Set();
 async function refreshPresence(){try{let d=await api("/api/presence");onlineIds=new Set(d.online);renderUsers()}catch{}}
 async function loadFriends(){
  try{
-  let d=await api("/api/friends"),pending=d.friendships.filter(f=>f.to===me.id&&f.status==="pending");
+  let d=await api("/api/friends");users=[...new Map([...users,...(d.users||[])].map(u=>[u.id,u])).values()];let pending=d.friendships.filter(f=>f.to===me.id&&f.status==="pending");
   $("friendRequests").innerHTML=pending.map(f=>{let u=users.find(x=>x.id===f.from);return `<div class="userrow"><span>${esc(u?.display_name||"사용자")}</span><button class="mini" data-accept="${f.id}">수락</button><button class="ghost mini" data-reject="${f.id}">거절</button></div>`}).join("")||"새 친구 요청이 없어.";
   let accepted=d.friendships.filter(f=>f.status==="accepted").map(f=>users.find(u=>u.id===(f.from===me.id?f.to:f.from))).filter(Boolean);
   $("friendsList").innerHTML=accepted.map(u=>`<div class="userrow" data-friend="${u.id}">👤 ${esc(u.display_name)}</div>`).join("")||'<span class="sub">아직 친구가 없어.</span>';

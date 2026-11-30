@@ -261,15 +261,25 @@ app.post("/api/alarms",(q,s)=>auth(q,s,()=>{const fireAt=new Date(q.body.fireAt)
 app.delete("/api/alarms/:aid",(q,s)=>auth(q,s,()=>{const i=db.alarms.findIndex(a=>a.id===q.params.aid&&a.user===q.user.id);if(i<0)return s.status(404).json({error:"알람을 찾을 수 없어."});db.alarms.splice(i,1);save("alarms");s.json({ok:true})}));
 
 app.patch("/api/profile",(q,s)=>auth(q,s,async()=>{q.user.display_name=clean(q.body.display_name,30)||q.user.display_name;const incoming=q.body.profile&&typeof q.body.profile==="object"&&!Array.isArray(q.body.profile)?q.body.profile:{};q.user.profile=cleanProfile({...cleanProfile(q.user.profile),...incoming});await save("users");s.json({user:safe(q.user)});}));
-app.get("/api/users",(q,s)=>auth(q,s,()=>s.json({users:db.users.filter(u=>u.id!==q.user.id&&!u.suspended&&!blockedEither(q.user.id,u.id)).map(pub)})));
+app.get("/api/users",(q,s)=>auth(q,s,()=>{
+  const term=clean(q.query.search,40).toLocaleLowerCase();
+  if(!term)return s.json({users:[]});
+  const matches=db.users.filter(u=>u.id!==q.user.id&&!u.suspended&&!blockedEither(q.user.id,u.id)&&String(u.display_name||"").toLocaleLowerCase().includes(term)).slice(0,30).map(pub);
+  s.json({users:matches});
+}));
 app.get("/api/messages/:uid",(q,s)=>auth(q,s,()=>{let a=db.messages.filter(m=>(m.from===q.user.id&&m.to===q.params.uid)||(m.from===q.params.uid&&m.to===q.user.id));if(q.query.read==="1"){const unread=a.filter(m=>m.to===q.user.id&&!m.read_at);if(unread.length){unread.forEach(m=>m.read_at=now());save("messages")}}s.json({messages:a.map(publicMessage)})}));
 // 최근 대화 목록: 사용자마다 따로 요청하지 않고 한 번에 내려준다. (읽음 처리 안 함)
-app.get("/api/conversations",(q,s)=>auth(q,s,()=>{const me=q.user.id,map=new Map();for(const m of db.messages){if(m.from!==me&&m.to!==me)continue;const other=m.from===me?m.to:m.from;const e=map.get(other)||{user:other,last:null,lastIncoming:null};e.last=m;if(m.to===me)e.lastIncoming=m;map.set(other,e)}const ok=new Set(db.users.filter(u=>!u.suspended&&u.id!==me&&!blockedEither(me,u.id)).map(u=>u.id));s.json({conversations:[...map.values()].filter(e=>ok.has(e.user)).map(e=>({user:e.user,last:publicMessage(e.last),lastIncoming:e.lastIncoming?publicMessage(e.lastIncoming):null}))})}));
+app.get("/api/conversations",(q,s)=>auth(q,s,()=>{const me=q.user.id,map=new Map();for(const m of db.messages){if(m.from!==me&&m.to!==me)continue;const other=m.from===me?m.to:m.from;const e=map.get(other)||{user:other,last:null,lastIncoming:null};e.last=m;if(m.to===me)e.lastIncoming=m;map.set(other,e)}const ok=new Set(db.users.filter(u=>!u.suspended&&u.id!==me&&!blockedEither(me,u.id)).map(u=>u.id));s.json({conversations:[...map.values()].filter(e=>ok.has(e.user)).map(e=>({user:e.user,person:pub(db.users.find(u=>u.id===e.user)),last:publicMessage(e.last),lastIncoming:e.lastIncoming?publicMessage(e.lastIncoming):null}))})}));
 app.post("/api/messages",(q,s)=>auth(q,s,()=>{let to=clean(q.body.to,100),content=clean(q.body.content);if(!db.users.some(u=>u.id===to))return s.status(404).json({error:"사용자를 찾을 수 없어."});if(blockedEither(q.user.id,to))return s.status(403).json({error:"메시지를 보낼 수 없어."});if(!content&&!q.body.file)return s.status(400).json({error:"메시지를 입력해 줘."});let file=q.body.file&&typeof q.body.file==="object"&&typeof q.body.file.url==="string"&&isOwnMediaUrl(q.body.file.url)?{url:q.body.file.url.slice(0,300),name:clean(q.body.file.name,180)}:null;let m={id:id(),from:q.user.id,to,content,file,reactions:[],created_at:now(),read_at:null};db.messages.push(m);save("messages");sendPush(to,{kind:"message",title:(q.user.display_name||"새 메시지"),body:clean(content,180)||"사진 또는 파일이 도착했어.",url:"/",tag:"message-"+m.id,requireInteraction:false,sender:q.user.display_name||"MySocial 친구"});s.status(201).json({message:m})}));
 app.patch("/api/messages/:mid",(q,s)=>auth(q,s,()=>{let m=db.messages.find(x=>x.id===q.params.mid&&x.from===q.user.id);if(!m)return s.status(404).json({error:"메시지를 찾을 수 없어."});if(m.deleted_at)return s.status(400).json({error:"삭제된 메시지는 수정할 수 없어."});let content=clean(q.body.content);if(!content)return s.status(400).json({error:"메시지를 입력해 줘."});if(Date.now()-new Date(m.created_at).getTime()>15*60*1000)return s.status(403).json({error:"메시지는 전송 후 15분까지만 수정할 수 있어."});m.content=content;m.edited_at=now();save("messages");s.json({message:m})}));
 app.delete("/api/messages/:mid",(q,s)=>auth(q,s,()=>{let m=db.messages.find(x=>x.id===q.params.mid&&x.from===q.user.id);if(!m)return s.status(404).json({error:"메시지가 없어."});if(m.deleted_at)return s.json({ok:true});const fileUrl=m.file&&m.file.url;m.file=null;m.reactions=[];m.deleted_at=now();m.content="삭제된 메시지입니다";save("messages");if(fileUrl&&!mediaInUse(fileUrl,m))destroyMedia(fileUrl);s.json({ok:true})}));
 app.post("/api/messages/:mid/react",(q,s)=>auth(q,s,()=>{let col="messages",m=db.messages.find(x=>x.id===q.params.mid&&(x.from===q.user.id||x.to===q.user.id));if(!m){col="groupMessages";m=db.groupMessages.find(x=>x.id===q.params.mid&&db.groups.some(g=>g.id===x.group&&g.members.includes(q.user.id)))}if(!m)return s.status(404).json({error:"메시지가 없어."});let e=cleanEmoji(q.body.emoji);if(!e)return s.status(400).json({error:"이모지만 보낼 수 있어."});m.reactions=m.reactions||[];let i=m.reactions.findIndex(x=>x.user===q.user.id&&x.emoji===e);if(i>=0)m.reactions.splice(i,1);else{if(m.reactions.length>=100||m.reactions.filter(x=>x.user===q.user.id).length>=5)return s.status(400).json({error:"반응을 너무 많이 달았어."});m.reactions.push({user:q.user.id,emoji:e});}save(col);s.json({reactions:m.reactions})}));
-app.get("/api/friends",(q,s)=>auth(q,s,()=>s.json({friendships:db.friends.filter(f=>f.from===q.user.id||f.to===q.user.id)})));
+app.get("/api/friends",(q,s)=>auth(q,s,()=>{
+  const friendships=db.friends.filter(f=>f.from===q.user.id||f.to===q.user.id);
+  const ids=new Set(friendships.map(f=>f.from===q.user.id?f.to:f.from));
+  const people=db.users.filter(u=>ids.has(u.id)&&!u.suspended&&!blockedEither(q.user.id,u.id)).map(pub);
+  s.json({friendships,users:people});
+}));
 app.post("/api/friends/:uid",(q,s)=>auth(q,s,()=>{if(q.params.uid===q.user.id||!db.users.some(u=>u.id===q.params.uid)||blockedEither(q.user.id,q.params.uid))return s.status(400).json({error:"친구 요청을 보낼 수 없어."});let f=db.friends.find(x=>(x.from===q.user.id&&x.to===q.params.uid)||(x.to===q.user.id&&x.from===q.params.uid));if(f){if(f.to===q.user.id)f.status="accepted";else return s.status(409).json({error:"이미 친구 요청을 보냈어."})}else{f={id:id(),from:q.user.id,to:q.params.uid,status:"pending"};db.friends.push(f)}save("friends");s.json({friendship:f})}));
 app.get("/api/groups",(q,s)=>auth(q,s,()=>s.json({groups:db.groups.filter(g=>g.members.includes(q.user.id))})));
 app.post("/api/groups",(q,s)=>auth(q,s,()=>{let name=clean(q.body.name,40);if(!name)return s.status(400).json({error:"그룹 이름을 입력해 줘."});let invited=Array.isArray(q.body.members)?q.body.members.filter(v=>typeof v==="string"):[];let members=[q.user.id,...invited].filter((v,i,a)=>a.indexOf(v)===i&&(v===q.user.id||db.users.some(u=>u.id===v&&!u.suspended&&!blockedEither(q.user.id,v)))).slice(0,50),g={id:id(),name,owner:q.user.id,members,created_at:now()};db.groups.push(g);save("groups");s.status(201).json({group:g})}));
@@ -323,7 +333,12 @@ app.delete("/api/account",(q,s)=>auth(q,s,async()=>{
 }));
 
 // Friend request management and private self-notes
-app.get("/api/friends",(q,s)=>auth(q,s,()=>s.json({friendships:db.friends.filter(f=>f.from===q.user.id||f.to===q.user.id)})));
+app.get("/api/friends",(q,s)=>auth(q,s,()=>{
+  const friendships=db.friends.filter(f=>f.from===q.user.id||f.to===q.user.id);
+  const ids=new Set(friendships.map(f=>f.from===q.user.id?f.to:f.from));
+  const people=db.users.filter(u=>ids.has(u.id)&&!u.suspended&&!blockedEither(q.user.id,u.id)).map(pub);
+  s.json({friendships,users:people});
+}));
 app.patch("/api/friends/:fid",(q,s)=>auth(q,s,()=>{let f=db.friends.find(x=>x.id===q.params.fid&&x.to===q.user.id);if(!f)return s.status(404).json({error:"친구 요청을 찾을 수 없어."});if(!["accepted","rejected"].includes(q.body.status))return s.status(400).json({error:"잘못된 상태야."});f.status=q.body.status;save("friends");s.json({friendship:f})}));
 app.get("/api/self-messages",(q,s)=>auth(q,s,()=>s.json({messages:db.selfMessages.filter(m=>m.user===q.user.id)})));
 app.post("/api/self-messages",(q,s)=>auth(q,s,()=>{let content=clean(q.body.content);if(!content)return s.status(400).json({error:"메모를 입력해 줘."});let m={id:id(),user:q.user.id,content,created_at:now()};db.selfMessages.push(m);save("selfMessages");s.status(201).json({message:m})}));
