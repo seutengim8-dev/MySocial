@@ -38,7 +38,7 @@ $("signUp").onclick=async()=>{
 $("otpVerify").onclick=async()=>{try{me=(await api("/api/login/verify",{method:"POST",body:JSON.stringify({code:$("otpCode").value.trim()})})).user;enter()}catch(e){$("authMsg").textContent=e.message}};
 $("otpResend").onclick=async()=>{try{const d=await api("/api/login/resend",{method:"POST"});$("authMsg").textContent=d.message||"다시 보냈어."}catch(e){$("authMsg").textContent=e.message}};
 $("logoutBtn").onclick=async()=>{await api("/api/logout",{method:"POST"});location.reload()};
-function renderOperators(){const ops=users.filter(u=>u.role==="admin");$("operatorSection").classList.toggle("hidden",!ops.length);$("operatorList").innerHTML=ops.map(u=>`<div class="userrow" data-op="${u.id}"><div class="avatar">🛡️</div><div class="meta"><strong>${esc(u.display_name)}</strong></div></div>`).join("");document.querySelectorAll("[data-op]").forEach(x=>x.onclick=()=>choose(users.find(u=>u.id===x.dataset.op)))}
+function renderOperators(){const ops=searchResults.filter(u=>u.role==="admin");$("operatorSection").classList.toggle("hidden",!ops.length);$("operatorList").innerHTML=ops.map(u=>`<div class="userrow" data-op="${u.id}"><div class="avatar">🛡️</div><div class="meta"><strong>${esc(u.display_name)}</strong></div></div>`).join("");document.querySelectorAll("[data-op]").forEach(x=>x.onclick=()=>choose(searchResults.find(u=>u.id===x.dataset.op)))}
 function renderUsers(){
  renderOperators();const term=$("userSearch").value.trim();
  if(!term){$("userList").innerHTML='<p class="sub">사용자 이름을 검색하면 결과가 표시돼.</p>';return;}
