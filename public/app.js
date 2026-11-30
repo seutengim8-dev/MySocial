@@ -27,7 +27,7 @@ async function registerNativePush(){
  }catch(e){console.warn('Native push 초기화 실패:',e.message)}
 }
 function enter(){ if("serviceWorker"in navigator){navigator.serviceWorker.register("/sw.js").then(()=>syncExistingPush()).catch(()=>{});} registerNativePush(); $("authView").classList.add("hidden");$("appView").classList.remove("hidden");$("topName").textContent=me.display_name;$("meName").textContent=me.display_name;$("adminBtn").classList.toggle("hidden",me.role!=="admin");refresh();clearInterval(poll);poll=setInterval(()=>{refresh(false);if(active)loadDM();else if(activeGroup)chooseGroup(activeGroup);else if($("chatTitle").textContent==="나와의 채팅")loadSelfNotes();heartbeat();checkCallInbox();syncCall();refreshPresence()},2500)}
-async function refresh(){try{let g=await api("/api/groups");users=[];searchResults=[];groups=g.groups;renderUsers();renderGroups();renderRecent()}catch{}}
+async function refresh(){try{let g=await api("/api/groups");groups=g.groups;renderUsers();renderGroups();renderRecent()}catch{}}
 async function login(){$("signupExtra").classList.add("hidden");try{const d=await api("/api/login",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value})});if(d.user){me=d.user;enter();return}if(d.requiresEmailVerification){$("otpBox").classList.remove("hidden");$("authMsg").textContent=d.message||"인증번호를 보냈어.";$("otpCode").value="";$("otpCode").focus()}}catch(e){$("authMsg").textContent=e.message}}
 $("signIn").onclick=login;
 $("signUp").onclick=async()=>{
