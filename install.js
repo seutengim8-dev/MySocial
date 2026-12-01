@@ -22,8 +22,12 @@
   }
 
   // 이미 설치된 앱 안에서는 버튼 숨김
+  function hideBtn() {
+    if (btn) (btn.closest('.install-footer') || btn).style.display = 'none';
+  }
+
   if (isStandalone) {
-    if (btn) btn.style.display = 'none';
+    hideBtn();
     return;
   }
 
@@ -43,7 +47,7 @@
 
   window.addEventListener('appinstalled', function () {
     deferredPrompt = null;
-    if (btn) btn.style.display = 'none';
+    hideBtn();
     toast('설치 완료! 바탕화면/홈 화면에서 MySocial 켜봐 🎉');
   });
 

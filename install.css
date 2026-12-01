@@ -1,6 +1,15 @@
 /* MySocial 설치 버튼 포인트 + 안내 모달 (기존 다크 테마 색상에 맞춤) */
 #installBtn { border-color: #6d8cff; }
 
+/* 화면 맨 아래 설치 영역: 모바일에서 눈에 잘 띄게 크게 */
+.install-footer { margin: 18px auto 8px; text-align: center; }
+.install-footer #installBtn {
+  width: 100%;
+  max-width: 420px;
+  padding: 14px 18px;
+  font-size: 16px;
+}
+
 .ms-install-modal {
   position: fixed;
   inset: 0;
