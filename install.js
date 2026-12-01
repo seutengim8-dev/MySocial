@@ -1,5 +1,5 @@
-// MySocial 설치 버튼 로직
-// HTML에 <button id="installBtn">앱 다운로드</button> 하나만 있으면 동작함.
+// MySocial 설치 버튼 로직 (PWA)
+// #installBtn 이 있는 페이지에서 동작: 크롬/엣지/안드로이드는 설치창, 아이폰은 안내창.
 (function () {
   var btn = document.getElementById('installBtn');
   var deferredPrompt = null;
@@ -12,7 +12,7 @@
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   var isSafari = /^((?!chrome|crios|fxios|edgios|android).)*safari/i.test(ua);
 
-  // 서비스워커 등록
+  // 서비스워커 등록 (로그인 전에도 설치 가능하게). 이미 등록돼 있으면 그대로 재사용됨.
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('/sw.js').catch(function (e) {
@@ -27,11 +27,18 @@
     return;
   }
 
+  function toast(msg) {
+    var t = document.createElement('div');
+    t.className = 'ms-install-toast';
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 4000);
+  }
+
   // 크롬/엣지/안드로이드: 설치 가능 신호
   window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault();
     deferredPrompt = e;
-    if (btn) btn.style.display = '';
   });
 
   window.addEventListener('appinstalled', function () {
@@ -39,14 +46,6 @@
     if (btn) btn.style.display = 'none';
     toast('설치 완료! 바탕화면/홈 화면에서 MySocial 켜봐 🎉');
   });
-
-  function toast(msg) {
-    var t = document.createElement('div');
-    t.className = 'ms-install-toast';
-    t.textContent = msg;
-    document.body.appendChild(t);
-    setTimeout(function () { t.remove(); }, 3500);
-  }
 
   function showIOSGuide() {
     if (document.getElementById('msIosGuide')) return;
@@ -57,10 +56,10 @@
       '<div class="ms-install-card">' +
       '<h3>아이폰에 설치하는 법</h3>' +
       (isSafari
-        ? '<ol><li>아래(또는 위) <b>공유 버튼 ⬆️</b> 누르기</li>' +
+        ? '<ol><li>화면 아래(또는 위)의 <b>공유 버튼 ⬆️</b> 누르기</li>' +
           '<li><b>홈 화면에 추가</b> 누르기</li>' +
           '<li><b>추가</b> 누르면 끝!</li></ol>'
-        : '<p>아이폰은 <b>Safari</b>에서만 설치돼. Safari로 이 주소 다시 열어줘!</p>') +
+        : '<p>아이폰은 <b>Safari</b>로 열어야 설치할 수 있어. Safari에서 이 주소를 다시 열어줘!</p>') +
       '<button type="button" id="msIosClose">알겠어</button>' +
       '</div>';
     document.body.appendChild(wrap);
@@ -68,12 +67,7 @@
     wrap.addEventListener('click', function (e) { if (e.target === wrap) wrap.remove(); });
   }
 
-  function showFallbackGuide() {
-    toast('브라우저 주소창 오른쪽 설치(⊕) 아이콘 또는 메뉴 > "앱 설치"를 눌러줘');
-  }
-
   if (btn) {
-    // 기본은 보이게 두고 (iOS / 설치 신호 전에도 안내 가능)
     btn.addEventListener('click', function () {
       if (deferredPrompt) {
         deferredPrompt.prompt();
@@ -81,7 +75,7 @@
       } else if (isIOS) {
         showIOSGuide();
       } else {
-        showFallbackGuide();
+        toast('주소창 오른쪽의 설치(⊕) 아이콘이나 브라우저 메뉴의 "앱 설치"를 눌러줘');
       }
     });
   }
