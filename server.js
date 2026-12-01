@@ -20,13 +20,13 @@ try{
 }catch(e){console.error("APNs 초기화 실패:",e.message)}
 function sendPush(userId,payload){
   if(vapidReady)for(const sub of db.pushSubscriptions.filter(x=>x.user===userId)){
-    const options=payload.kind==="incoming-call"?{TTL:60,urgency:"high"}:{TTL:3600,urgency:"normal"};
+    const options=(payload.kind==="incoming-call"||payload.kind==="call-cancelled")?{TTL:60,urgency:"high"}:{TTL:3600,urgency:"normal"};
     webpush.sendNotification(sub.subscription,JSON.stringify(payload),options).catch(async e=>{
       if(e.statusCode===404||e.statusCode===410){db.pushSubscriptions=db.pushSubscriptions.filter(x=>x.id!==sub.id);await save("pushSubscriptions");}
       else console.error("Web Push 전송 실패:",e.message);
     });
   }
-  const devices=db.deviceTokens.filter(x=>x.user===userId);
+  if(payload.kind==="call-cancelled")return;const devices=db.deviceTokens.filter(x=>x.user===userId);
   for(const device of devices){
     if(device.platform==="android"&&firebaseApp){
       const data={kind:String(payload.kind||"message"),title:String(payload.title||"MySocial"),body:String(payload.body||"새 알림이 도착했어."),url:String(payload.url||"/"),tag:String(payload.tag||"mysocial"),callId:String(payload.callId||"")};
@@ -360,7 +360,7 @@ app.get("/api/presence",(q,s)=>auth(q,s,()=>s.json({online:db.presence.filter(p=
 app.get("/api/calls/inbox",(q,s)=>auth(q,s,()=>{let c=db.calls.find(x=>x.to===q.user.id&&["ringing","accepted"].includes(x.status)&&!staleCall(x));s.json({call:c||null})}));
 app.post("/api/calls",(q,s)=>auth(q,s,()=>{let to=clean(q.body.to,100);if(!db.users.some(u=>u.id===to))return s.status(404).json({error:"사용자를 찾을 수 없어."});if(blockedEither(q.user.id,to))return s.status(403).json({error:"통화를 걸 수 없어."});{let swept=false;for(const c of db.calls)if(staleCall(c)){c.status="ended";swept=true}if(swept)save("calls")}if(db.calls.some(c=>["ringing","accepted"].includes(c.status)&&(c.from===q.user.id||c.to===q.user.id)))return s.status(409).json({error:"이미 통화 중이야."});if(!q.body.offer||typeof q.body.offer!=="object")return s.status(400).json({error:"통화 연결 정보가 없어."});let c={id:id(),from:q.user.id,to,status:"ringing",offer:q.body.offer,answer:null,fromIce:[],toIce:[],created_at:now()};db.calls.push(c);save("calls");const callerName=q.user.display_name||"MySocial 친구";sendPush(to,{kind:"incoming-call",callId:c.id,title:"📞 "+callerName,body:"수신 전화 · MySocial 음성 통화",url:"/?incomingCall="+encodeURIComponent(c.id),tag:"call-"+c.id,requireInteraction:true,sender:callerName});s.status(201).json({call:c})}));
 app.get("/api/calls/:cid",(q,s)=>auth(q,s,()=>{let c=db.calls.find(x=>x.id===q.params.cid&&(x.from===q.user.id||x.to===q.user.id));if(!c)return s.status(404).json({error:"통화를 찾을 수 없어."});s.json({call:c})}));
-app.patch("/api/calls/:cid",(q,s)=>auth(q,s,()=>{let c=db.calls.find(x=>x.id===q.params.cid&&(x.from===q.user.id||x.to===q.user.id));if(!c)return s.status(404).json({error:"통화를 찾을 수 없어."});if(q.body.status&&["accepted","rejected","ended"].includes(q.body.status))c.status=q.body.status;if(q.body.answer)c.answer=q.body.answer;save("calls");s.json({call:c})}));
+app.patch("/api/calls/:cid",(q,s)=>auth(q,s,()=>{let c=db.calls.find(x=>x.id===q.params.cid&&(x.from===q.user.id||x.to===q.user.id));if(!c)return s.status(404).json({error:"통화를 찾을 수 없어."});const prevStatus=c.status;if(q.body.status&&["accepted","rejected","ended"].includes(q.body.status))c.status=q.body.status;if(prevStatus==="ringing"&&c.status==="ended"&&c.from===q.user.id)sendPush(c.to,{kind:"call-cancelled",callId:c.id,title:"📵 부재중 전화",body:(q.user.display_name||"MySocial 친구")+" 님의 전화를 놓쳤어.",url:"/",tag:"call-"+c.id});if(q.body.answer)c.answer=q.body.answer;save("calls");s.json({call:c})}));
 app.post("/api/calls/:cid/ice",(q,s)=>auth(q,s,()=>{let c=db.calls.find(x=>x.id===q.params.cid&&(x.from===q.user.id||x.to===q.user.id));if(!c)return s.status(404).json({error:"통화를 찾을 수 없어."});if(!q.body.candidate||typeof q.body.candidate!=="object")return s.status(400).json({error:"ICE 정보가 없어."});let bucket=q.user.id===c.from?c.fromIce:c.toIce;if(bucket.length<300)bucket.push(q.body.candidate);save("calls");s.json({ok:true})}));
 
 // Server-side alarm dispatcher. Push is delivered to subscribed devices even when the page is closed.

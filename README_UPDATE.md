@@ -1,33 +1,38 @@
-# MySocial 업데이트 (설치 기능 + 관리자 수정)
+# MySocial 업데이트 (설치 버튼 + 관리자 + 수신 전화 반복 알림)
 
 이 폴더는 **저장소와 같은 경로**로 되어 있어. 같은 위치에 올려서 덮어쓰면 돼.
+⚠️ `public/` 안의 파일은 반드시 GitHub의 **`public` 폴더 안에** 올려 (루트에 올리면 서버가 안 읽어).
 
-## 1) 올릴 파일 (덮어쓰기)
+## 1) 올릴 파일
 | 올릴 위치 | 내용 |
 |---|---|
-| `server.js` (루트) | 관리자 페이지 `/admin` 연결 + 운영자 지정은 최고 관리자만 + 앱에서 릴스 삭제 시 활동 기록 |
-| `public/index.html` | 화면 **맨 아래**에 **⬇️ MySocial 앱 설치** 버튼 추가 (로그인 화면/앱 화면 모두) |
-| `public/sw.js` | 기존 푸시/전화 알림 코드 **그대로 유지** + 설치용 캐시 추가 |
-| `public/manifest.webmanifest` | id/scope/설명 추가 (아이콘 경로는 기존 그대로) |
-| `public/install.js` | 새 파일 (설치 버튼 동작) |
-| `public/install.css` | 새 파일 (설치 안내창 디자인) |
-| `public/download.html` | 설치 버튼 + 기기별 안내. APK 파일이 실제로 있을 때만 APK 버튼 표시 |
+| `server.js` (루트) | 지난번 관리자 패치 포함 + **발신자가 끊으면 상대에게 "부재중" 푸시** |
+| `public/app.js` | confirm 창 대신 **받기/거절 화면** + 따르릉 벨소리·진동 반복 (받기/거절/상대가 끊을 때까지) |
+| `public/index.html` | 맨 아래 **⬇️ MySocial 앱 설치** 버튼 + 수신 전화 화면 |
+| `public/sw.js` | 기존 푸시 코드 유지 + **전화 알림 반복**(최대 58초) + 설치용 캐시 |
+| `public/manifest.webmanifest` | 설치 정보 보강 |
+| `public/install.js`, `public/install.css` | 새 파일 (설치 버튼) |
+| `public/download.html` | 설치 안내 페이지 |
 
-## 2) 저장소에서 지울 파일 (전에 잘못 올라간 것들)
-서버는 `public/` 폴더만 서빙해서 아래 파일들은 쓰이지 않고, 특히 루트 `sw.js`를 `public/`에 복사하면 **푸시 알림이 죽어**.
-- `mysocial-install/` 폴더 전체
-- 루트의 `sw.js`, `manifest.webmanifest`, `install.js`, `install.css`
-- 루트의 `icon-192.png`, `icon-512.png`, `maskable-512.png`, `apple-touch-icon.png`
-- 루트의 `README_INSTALL.md`
+## 2) 지울 파일 (루트에 잘못 올라간 것들)
+- `index.html`, `sw.js`, `manifest.webmanifest`, `install.js`, `install.css`, `download.html`, `README_INSTALL.md`, `README_UPDATE.md`
+- `icon-192.png`, `icon-512.png`, `maskable-512.png`, `apple-touch-icon.png`
+- `mysocial-install/` 폴더
+- **루트 `server.js`는 지우면 안 돼.**
 
-## 3) Render 환경변수 확인 (이게 제일 중요)
-Render 대시보드 → mysocial → Environment 에서 확인:
-- `ADMIN_EMAILS` = 네 이메일 (소문자, 여러 명이면 쉼표로). **없으면 관리자가 한 명도 없어.**
-- `RESEND_API_KEY`, `MAIL_FROM` = 로그인 인증번호 메일용
-- 관리자 계정은 **이메일 인증(로그인 시 인증번호)을 한 번 통과**해야 관리자로 인정돼. 로그아웃했다가 다시 로그인해서 인증번호까지 입력해 봐.
+## 3) 전화 알림이 이렇게 움직여
+- 앱 화면이 열려 있을 때: "📞 OOO 님의 전화" 화면 + 벨소리/진동이 반복돼.
+- 앱이 닫혀 있거나 백그라운드일 때: 전화 알림이 3.5초마다 다시 울려 (최대 58초, 서버가 1분 지나면 부재중 처리).
+- **멈추는 경우**: 받기 / 거절 / 발신자가 먼저 끊음 (끊으면 "📵 부재중 전화" 알림으로 바뀜).
 
-## 4) 배포 후 테스트
-1. `https://mysocial-ixb3.onrender.com/admin` 열기 → "관리자 권한 확인 완료"가 뜨면 성공.
-2. 화면 맨 아래 **⬇️ MySocial 앱 설치** 버튼: 컴퓨터는 설치창, 안드로이드는 홈 화면 추가, 아이폰은 안내창.
-3. 푸시 알림(🔔)이 여전히 오는지 확인.
-4. 설치 후 옛날 화면이 보이면 새로고침 한 번 (서비스워커가 갱신됨).
+## 4) 한계 (솔직하게)
+- 웹 알림은 **소리를 직접 고를 수 없어.** 앱이 닫혀 있을 땐 폰/PC 기본 알림음이 반복돼. 벨소리 자체는 앱 화면이 열려 있을 때만 "따르릉"으로 울려.
+- 진짜 전화처럼 잠금 화면에서 벨소리가 계속 울리려면 네이티브 앱(Capacitor/FCM, iOS는 CallKit)에서 따로 만들어야 해.
+- 아이폰은 홈 화면에 추가한 앱에서만 푸시가 오고, 반복 알림은 애플이 제한할 수 있어.
+- 푸시 허용(🔔)을 한 기기에서만 알림이 와.
+
+## 5) 테스트
+1. 폰 A, 폰/PC B 두 대로 로그인 → B에서 A로 전화.
+2. A가 앱을 닫은 상태: 알림이 계속 반복되는지 → 받기/거절하면 멈추는지.
+3. B가 먼저 끊기: A 알림이 멈추고 "부재중 전화"로 바뀌는지.
+4. A가 앱을 열어둔 상태: 받기/거절 화면 + 벨소리가 반복되는지.

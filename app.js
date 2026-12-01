@@ -1,4 +1,4 @@
-const $=id=>document.getElementById(id);let me=null,users=[],active=null,groups=[],activeGroup=null,poll,rtc=null,callId=null,callRole=null,remoteIceSeen=0,muted=false,seenIncoming=null;
+const $=id=>document.getElementById(id);let me=null,users=[],searchResults=[],searchSeq=0,active=null,groups=[],activeGroup=null,poll,rtc=null,callId=null,callRole=null,remoteIceSeen=0,muted=false,seenIncoming=null;
 async function api(url,opt={}){let r=await fetch(url,{...opt,headers:{"Content-Type":"application/json",...(opt.headers||{})}}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"요청 실패");return d}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function toast(t){$("toasts").textContent=t;$("toasts").className="toast";setTimeout(()=>$("toasts").className="",2500)}
@@ -27,33 +27,45 @@ async function registerNativePush(){
  }catch(e){console.warn('Native push 초기화 실패:',e.message)}
 }
 function enter(){ if("serviceWorker"in navigator){navigator.serviceWorker.register("/sw.js").then(()=>syncExistingPush()).catch(()=>{});} registerNativePush(); $("authView").classList.add("hidden");$("appView").classList.remove("hidden");$("topName").textContent=me.display_name;$("meName").textContent=me.display_name;$("adminBtn").classList.toggle("hidden",me.role!=="admin");refresh();clearInterval(poll);poll=setInterval(()=>{refresh(false);if(active)loadDM();else if(activeGroup)chooseGroup(activeGroup);else if($("chatTitle").textContent==="나와의 채팅")loadSelfNotes();heartbeat();checkCallInbox();syncCall();refreshPresence()},2500)}
-async function refresh(){try{let [u,g]=await Promise.all([api("/api/users"),api("/api/groups")]);users=u.users;groups=g.groups;renderUsers();renderGroups();renderRecent()}catch{}}
+async function refresh(){try{let g=await api("/api/groups");groups=g.groups;renderUsers();renderGroups();renderRecent()}catch{}}
 async function login(){$("signupExtra").classList.add("hidden");try{const d=await api("/api/login",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value})});if(d.user){me=d.user;enter();return}if(d.requiresEmailVerification){$("otpBox").classList.remove("hidden");$("authMsg").textContent=d.message||"인증번호를 보냈어.";$("otpCode").value="";$("otpCode").focus()}}catch(e){$("authMsg").textContent=e.message}}
 $("signIn").onclick=login;
 $("signUp").onclick=async()=>{
  if($("signupExtra").classList.contains("hidden")){$("otpBox").classList.add("hidden");$("signupExtra").classList.remove("hidden");$("authMsg").textContent="표시 이름을 정하고 동의 항목을 확인한 뒤 다시 눌러줘.";return}
  if(!$("agreeAge").checked||!$("agreeTerms").checked){$("authMsg").textContent="필수 동의 항목을 모두 체크해 줘.";return}
- try{const d=await api("/api/register",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value,displayName:$("displayName").value,over14:$("agreeAge").checked,agreeTerms:$("agreeTerms").checked})});$("otpBox").classList.remove("hidden");$("otpCode").value="";$("otpCode").focus();$("authMsg").textContent=d.message||"가입 인증번호를 보냈어."}catch(e){$("authMsg").textContent=e.message}
+ try{me=(await api("/api/register",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value,displayName:$("displayName").value,over14:true,agreeTerms:true})})).user;enter()}catch(e){$("authMsg").textContent=e.message}
 };
 $("otpVerify").onclick=async()=>{try{me=(await api("/api/login/verify",{method:"POST",body:JSON.stringify({code:$("otpCode").value.trim()})})).user;enter()}catch(e){$("authMsg").textContent=e.message}};
 $("otpResend").onclick=async()=>{try{const d=await api("/api/login/resend",{method:"POST"});$("authMsg").textContent=d.message||"다시 보냈어."}catch(e){$("authMsg").textContent=e.message}};
 $("logoutBtn").onclick=async()=>{await api("/api/logout",{method:"POST"});location.reload()};
-function renderOperators(){const ops=users.filter(u=>u.role==="admin");$("operatorSection").classList.toggle("hidden",!ops.length);$("operatorList").innerHTML=ops.map(u=>`<div class="userrow" data-op="${u.id}"><div class="avatar">🛡️</div><div class="meta"><strong>${esc(u.display_name)}</strong></div></div>`).join("");document.querySelectorAll("[data-op]").forEach(x=>x.onclick=()=>choose(users.find(u=>u.id===x.dataset.op)))}
-function renderUsers(){renderOperators();let term=$("userSearch").value.toLowerCase();$("userList").innerHTML=users.filter(u=>u.display_name.toLowerCase().includes(term)).map(u=>`<div class="userrow" data-u="${u.id}"><div class="avatar">${esc(u.profile?.avatar_emoji||u.display_name[0])}</div><div class="meta"><strong>${esc(u.display_name)}</strong><small class="preview">${onlineIds?.has(u.id)?"🟢 온라인":"⚪ 오프라인"} · ${esc(u.profile?.bio||"대화 시작하기")}</small></div></div>`).join("")||'<p class="sub">검색 결과가 없어.</p>';document.querySelectorAll("[data-u]").forEach(x=>x.onclick=()=>choose(users.find(u=>u.id===x.dataset.u)))}
-$("userSearch").oninput=renderUsers;
+function renderOperators(){const ops=searchResults.filter(u=>u.role==="admin");$("operatorSection").classList.toggle("hidden",!ops.length);$("operatorList").innerHTML=ops.map(u=>`<div class="userrow" data-op="${u.id}"><div class="avatar">🛡️</div><div class="meta"><strong>${esc(u.display_name)}</strong></div></div>`).join("");document.querySelectorAll("[data-op]").forEach(x=>x.onclick=()=>choose(searchResults.find(u=>u.id===x.dataset.op)))}
+function renderUsers(){
+ renderOperators();const term=$("userSearch").value.trim();
+ if(!term){$("userList").innerHTML='<p class="sub">사용자 이름을 검색하면 결과가 표시돼.</p>';return;}
+ $("userList").innerHTML=searchResults.map(u=>'<div class="userrow" data-u="'+u.id+'"><div class="avatar">'+esc(u.profile?.avatar_emoji||u.display_name[0])+'</div><div class="meta"><strong>'+esc(u.display_name)+'</strong><small class="preview">'+(onlineIds?.has(u.id)?"🟢 온라인":"⚪ 오프라인")+' · '+esc(u.profile?.bio||"대화 시작하기")+'</small></div></div>').join("")||'<p class="sub">검색 결과가 없어.</p>';
+ document.querySelectorAll("[data-u]").forEach(x=>x.onclick=()=>choose(searchResults.find(u=>u.id===x.dataset.u)));
+}
+$("userSearch").oninput=async()=>{
+ const term=$("userSearch").value.trim(),seq=++searchSeq;
+ if(!term){searchResults=[];renderUsers();return;}
+ $("userList").innerHTML='<p class="sub">검색 중...</p>';
+ try{const d=await api("/api/users?search="+encodeURIComponent(term));if(seq!==searchSeq)return;searchResults=d.users;users=[...new Map([...users,...searchResults].map(u=>[u.id,u])).values()];renderUsers()}
+ catch(e){if(seq===searchSeq)$("userList").innerHTML='<p class="sub">검색을 불러오지 못했어.</p>'}
+};
 // 모바일: 목록 화면 ↔ 채팅 화면 전환 (데스크톱에서는 CSS가 두 패널을 같이 보여줌)
-const reloadChat=()=>activeGroup?chooseGroup(activeGroup):loadDM();
-function leaveBtn(){let b=$("leaveGroupBtn");if(!b){b=document.createElement("button");b.id="leaveGroupBtn";b.type="button";b.className="ghost mini hidden";b.textContent="그룹 나가기";b.onclick=async()=>{if(!activeGroup||!confirm("이 그룹에서 나갈까?"))return;try{await api(`/api/groups/${activeGroup.id}/leave`,{method:"POST"});$("backBtn").click();refresh()}catch(e){toast(e.message)}};$("reportBtn").parentNode.appendChild(b)}return b}
 function openChat(){$("appView").classList.add("chat-open")}
-$("backBtn").onclick=()=>{active=null;activeGroup=null;leaveBtn().classList.add("hidden");$("chatTitle").textContent="대화를 선택해 줘";$("chatSub").textContent="대화 상대를 선택해";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.add("hidden"));$("messageInput").disabled=$("sendBtn").disabled=$("attachBtn").disabled=true;$("messages").innerHTML='<div class="empty">대화 상대를 선택하면 대화를 시작할 수 있어.</div>';$("appView").classList.remove("chat-open")};
+$("backBtn").onclick=()=>{active=null;activeGroup=null;$("chatTitle").textContent="대화를 선택해 줘";$("chatSub").textContent="대화 상대를 선택해";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.add("hidden"));$("messageInput").disabled=$("sendBtn").disabled=$("attachBtn").disabled=true;$("messages").innerHTML='<div class="empty">대화 상대를 선택하면 대화를 시작할 수 있어.</div>';$("appView").classList.remove("chat-open")};
 function renderGroups(){$("groupList").innerHTML=groups.map(g=>`<div class="userrow" data-g="${g.id}">👥 ${esc(g.name)}</div>`).join("")||'<p class="sub">그룹이 없어.</p>';document.querySelectorAll("[data-g]").forEach(x=>x.onclick=()=>chooseGroup(groups.find(g=>g.id===x.dataset.g)))}
-let convP=null,convAt=0;
-function getConversations(){if(convP&&Date.now()-convAt<1500)return convP;convAt=Date.now();convP=api("/api/conversations");return convP}
-async function renderRecent(){let out=[];try{const d=await getConversations();for(const c of d.conversations){const u=users.find(x=>x.id===c.user);if(u&&c.last)out.push({u,m:c.last})}}catch{}$("conversationList").innerHTML=out.sort((a,b)=>b.m.created_at.localeCompare(a.m.created_at)).map(x=>`<div class="userrow" data-r="${x.u.id}"><div class="avatar">${esc(x.u.display_name[0])}</div><div class="meta"><strong>${esc(x.u.display_name)}</strong><small class="preview">${esc(x.m.content)}</small></div></div>`).join("")||"대화가 아직 없어.";document.querySelectorAll("[data-r]").forEach(x=>x.onclick=()=>choose(users.find(u=>u.id===x.dataset.r)))}
-async function choose(u){if(!u)return;openChat();active=u;activeGroup=null;leaveBtn().classList.add("hidden");$("chatTitle").textContent=u.display_name;$("chatSub").textContent=u.role==="admin"?"운영자":"메시지";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.remove("hidden"));$("messageInput").disabled=$("sendBtn").disabled=$("attachBtn").disabled=false;await loadDM()}
-async function chooseGroup(g){if(!g)return;openChat();activeGroup=g;active=null;leaveBtn().classList.remove("hidden");$("chatTitle").textContent="👥 "+g.name;$("chatSub").textContent=g.members.length+"명";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.add("hidden"));$("attachBtn").disabled=true;$("messageInput").disabled=$("sendBtn").disabled=false;let d=await api(`/api/groups/${g.id}/messages`);paint(d.messages,true)}
-async function loadDM(){if(!active)return;paint((await api("/api/messages/"+active.id+(document.hidden?"":"?read=1"))).messages)}
-function paint(rows,group=false){$("messages").innerHTML=rows.map(m=>`<div class="bubble ${(group?m.sender:m.from)===me.id?"mine":""}" data-mid="${m.id}">${m.deleted_at?"삭제된 메시지입니다":esc(m.content)}${m.file&&!m.deleted_at?`<br><a href="${esc(m.file.url)}" target="_blank" rel="noopener noreferrer">📎 ${esc(m.file.name)}</a>`:""}<time>${new Date(m.created_at).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"})}</time><div>${(m.reactions||[]).map(r=>`<button class="ghost mini" data-react="${m.id}" data-e="${esc(r.emoji)}">${esc(r.emoji)}</button>`).join("")}<button class="ghost mini" data-add="${m.id}">＋</button>${m.from===me.id&&!m.deleted_at?`<button class="ghost mini" data-edit="${m.id}">수정</button><button class="ghost mini" data-del="${m.id}">🗑️</button>`:""}</div></div>`).join("")||'<div class="empty">아직 메시지가 없어. 첫 메시지를 보내 봐!</div>';$("messages").scrollTop=$("messages").scrollHeight;document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{let e=prompt("반응 이모지","❤️");if(e)api(`/api/messages/${b.dataset.add}/react`,{method:"POST",body:JSON.stringify({emoji:e})}).then(reloadChat).catch(err=>toast(err.message))});document.querySelectorAll("[data-react]").forEach(b=>b.onclick=()=>api(`/api/messages/${b.dataset.react}/react`,{method:"POST",body:JSON.stringify({emoji:b.dataset.e})}).then(reloadChat).catch(err=>toast(err.message)));document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>confirm("삭제할까?")&&api("/api/messages/"+b.dataset.del,{method:"DELETE"}).then(loadDM));document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=async()=>{let current=rows.find(m=>m.id===b.dataset.edit),content=prompt("메시지 수정",current?.content||"");if(content===null||!content.trim())return;try{await api("/api/messages/"+b.dataset.edit,{method:"PATCH",body:JSON.stringify({content})});loadDM()}catch(e){toast(e.message)}})}
+async function renderRecent(){
+ let out=[];
+ try{const d=await api("/api/conversations");out=d.conversations.filter(c=>c.person&&c.last).map(c=>({u:c.person,m:c.last}));users=[...new Map([...users,...out.map(x=>x.u)].map(u=>[u.id,u])).values()]}catch{}
+ $("conversationList").innerHTML=out.sort((a,b)=>b.m.created_at.localeCompare(a.m.created_at)).map(x=>'<div class="userrow" data-r="'+x.u.id+'"><div class="avatar">'+esc(x.u.display_name[0])+'</div><div class="meta"><strong>'+esc(x.u.display_name)+'</strong><small class="preview">'+esc(x.m.content)+'</small></div></div>').join("")||"대화가 아직 없어.";
+ document.querySelectorAll("[data-r]").forEach(x=>x.onclick=()=>choose(out.find(v=>v.u.id===x.dataset.r)?.u));
+}
+async function choose(u){if(!u)return;openChat();active=u;activeGroup=null;$("chatTitle").textContent=u.display_name;$("chatSub").textContent=u.role==="admin"?"운영자":"메시지";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.remove("hidden"));$("messageInput").disabled=$("sendBtn").disabled=$("attachBtn").disabled=false;await loadDM()}
+async function chooseGroup(g){if(!g)return;openChat();activeGroup=g;active=null;$("chatTitle").textContent="👥 "+g.name;$("chatSub").textContent=g.members.length+"명";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.add("hidden"));$("attachBtn").disabled=true;$("messageInput").disabled=$("sendBtn").disabled=false;let d=await api(`/api/groups/${g.id}/messages`);paint(d.messages,true)}
+async function loadDM(){if(!active)return;paint((await api("/api/messages/"+active.id)).messages)}
+function paint(rows,group=false){$("messages").innerHTML=rows.map(m=>`<div class="bubble ${(group?m.sender:m.from)===me.id?"mine":""}" data-mid="${m.id}">${m.deleted_at?"삭제된 메시지입니다":esc(m.content)}${m.file?`<br><a href="${esc(m.file.url)}" target="_blank">📎 ${esc(m.file.name)}</a>`:""}<time>${new Date(m.created_at).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"})}</time><div>${(m.reactions||[]).map(r=>`<button class="ghost mini" data-react="${m.id}" data-e="${r.emoji}">${r.emoji}</button>`).join("")}<button class="ghost mini" data-add="${m.id}">＋</button>${m.from===me.id?`<button class="ghost mini" data-edit="${m.id}">수정</button><button class="ghost mini" data-del="${m.id}">🗑️</button>`:""}</div></div>`).join("")||'<div class="empty">아직 메시지가 없어. 첫 메시지를 보내 봐!</div>';$("messages").scrollTop=$("messages").scrollHeight;document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{let e=prompt("반응 이모지","❤️");if(e)api(`/api/messages/${b.dataset.add}/react`,{method:"POST",body:JSON.stringify({emoji:e})}).then(loadDM)});document.querySelectorAll("[data-react]").forEach(b=>b.onclick=()=>api(`/api/messages/${b.dataset.react}/react`,{method:"POST",body:JSON.stringify({emoji:b.dataset.e})}).then(loadDM));document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>confirm("삭제할까?")&&api("/api/messages/"+b.dataset.del,{method:"DELETE"}).then(loadDM));document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=async()=>{let current=rows.find(m=>m.id===b.dataset.edit),content=prompt("메시지 수정",current?.content||"");if(content===null||!content.trim())return;try{await api("/api/messages/"+b.dataset.edit,{method:"PATCH",body:JSON.stringify({content})});loadDM()}catch(e){toast(e.message)}})}
 $("composer").onsubmit=async e=>{e.preventDefault();let content=$("messageInput").value.trim();if(!content)return;if(activeGroup)await api(`/api/groups/${activeGroup.id}/messages`,{method:"POST",body:JSON.stringify({content})});else if(active)await api("/api/messages",{method:"POST",body:JSON.stringify({to:active.id,content})});else return;$("messageInput").value="";activeGroup?chooseGroup(activeGroup):loadDM()};
 $("friendBtn").onclick=async()=>{try{await api("/api/friends/"+active.id,{method:"POST"});toast("친구 요청을 보냈어.")}catch(e){toast(e.message)}};
 $("blockBtn").onclick=async()=>{if(active&&confirm("차단할까? 서로 메시지와 통화를 주고받을 수 없게 되고, 친구 관계도 끊겨. 차단 해제는 프로필 화면에서 할 수 있어.")){try{await api("/api/blocks/"+active.id,{method:"POST"});$("backBtn").click();refresh()}catch(e){toast(e.message)}}};
@@ -93,21 +105,44 @@ $("callBtn").onclick=async()=>{
   $("callTitle").textContent=active.display_name+"에게 전화 중";$("callStatus").textContent="상대방 응답을 기다리는 중...";$("callModal").classList.remove("hidden");
  }catch(e){toast(e.message);if(rtc){rtc.close();rtc=null}}
 };
+// ---- 수신 전화: 받거나 거절하거나 상대가 끊을 때까지 계속 울림 ----
+let incomingCall=null,vibTimer=null;
+function stopVibrate(){if(vibTimer)clearInterval(vibTimer);vibTimer=null;try{navigator.vibrate&&navigator.vibrate(0)}catch{}}
+function startVibrate(){stopVibrate();const buzz=()=>{try{navigator.vibrate&&navigator.vibrate([500,250,500,250,900])}catch{}};buzz();vibTimer=setInterval(buzz,2500)}
+async function closeCallNotifications(){try{const reg=await navigator.serviceWorker?.getRegistration();if(!reg)return;for(const n of await reg.getNotifications())if((n.tag||"").startsWith("call-"))n.close()}catch{}}
+function stopIncoming(msg){incomingCall=null;stopTone();stopVibrate();$("incomingModal")?.classList.add("hidden");closeCallNotifications();if(msg)toast(msg)}
 async function checkCallInbox(){
  if(callId)return;
  try{
-  let c=(await api("/api/calls/inbox")).call;if(!c||c.id===seenIncoming)return;seenIncoming=c.id;
-  let caller=users.find(u=>u.id===c.from);
-  startRing();
-  if(!confirm((caller?.display_name||"사용자")+" 님의 음성 통화야. 받을까?")){stopTone();await api(`/api/calls/${c.id}`,{method:"PATCH",body:JSON.stringify({status:"rejected"})});return}
+  const c=(await api("/api/calls/inbox")).call;
+  // 울리는 중인데 상대가 끊었거나(또는 시간이 지나) 더는 받을 수 없으면 멈춤
+  if(incomingCall&&(!c||c.id!==incomingCall.id||c.status!=="ringing")){stopIncoming("전화가 끊겼어.");return}
+  if(!c||c.status!=="ringing"||c.id===seenIncoming)return;
+  seenIncoming=c.id;incomingCall=c;
+  const caller=users.find(u=>u.id===c.from);
+  $("incomingTitle").textContent="📞 "+(caller?.display_name||"사용자")+" 님의 전화";
+  $("incomingModal").classList.remove("hidden");
+  startRing();startVibrate();
+ }catch(e){console.warn("수신 전화 확인 실패:",e.message)}
+}
+async function acceptIncoming(){
+ const c=incomingCall;if(!c)return;
+ const caller=users.find(u=>u.id===c.from);
+ try{
   if(!navigator.mediaDevices?.getUserMedia)throw Error("마이크는 localhost 또는 HTTPS에서 사용할 수 있어.");
-  stopTone();callId=c.id;callRole="callee";remoteIceSeen=0;await makePeer();
+  stopIncoming();callId=c.id;callRole="callee";remoteIceSeen=0;await makePeer();
   await rtc.setRemoteDescription(new RTCSessionDescription(c.offer));await flushRemoteIce();
-  let answer=await rtc.createAnswer();await rtc.setLocalDescription(answer);
+  const answer=await rtc.createAnswer();await rtc.setLocalDescription(answer);
   await api(`/api/calls/${callId}`,{method:"PATCH",body:JSON.stringify({status:"accepted",answer:rtc.localDescription})});
   $("callTitle").textContent=(caller?.display_name||"사용자")+" 님과 통화 중";$("callStatus").textContent="연결 중...";$("callModal").classList.remove("hidden");
  }catch(e){toast(e.message);if(callId)hangup()}
 }
+async function rejectIncoming(){
+ const c=incomingCall;stopIncoming();
+ if(c)try{await api(`/api/calls/${c.id}`,{method:"PATCH",body:JSON.stringify({status:"rejected"})})}catch{}
+}
+$("incomingAccept")&&($("incomingAccept").onclick=acceptIncoming);
+$("incomingReject")&&($("incomingReject").onclick=rejectIncoming);
 async function syncCall(){
  if(!callId||!rtc)return;
  try{
@@ -133,7 +168,8 @@ $("audioEnableBtn").onclick=async()=>{try{await $("remoteAudio").play();$("audio
 let toneContext=null,toneTimer=null,toneOsc=[];
 function stopTone(){if(toneTimer)clearInterval(toneTimer);toneTimer=null;toneOsc.forEach(o=>{try{o.stop()}catch{}});toneOsc=[]}
 function playTone(freq=660,duration=.18){try{toneContext=toneContext||new (window.AudioContext||window.webkitAudioContext)();if(toneContext.state==="suspended")toneContext.resume();const o=toneContext.createOscillator(),g=toneContext.createGain();o.frequency.value=freq;o.type="sine";g.gain.setValueAtTime(.0001,toneContext.currentTime);g.gain.exponentialRampToValueAtTime(.12,toneContext.currentTime+.02);g.gain.exponentialRampToValueAtTime(.0001,toneContext.currentTime+duration);o.connect(g);g.connect(toneContext.destination);o.start();o.stop(toneContext.currentTime+duration+.03)}catch{}}
-function startRing(){stopTone();playTone(740,.25);toneTimer=setInterval(()=>{playTone(740,.25);setTimeout(()=>playTone(880,.25),330)},1500)}
+function ringOnce(){[[0,784],[190,988],[560,784],[750,988]].forEach(([t,f])=>setTimeout(()=>{if(toneTimer)playTone(f,.17)},t))}
+function startRing(){stopTone();toneTimer=setInterval(ringOnce,2300);ringOnce()}
 // Server-synchronised alarms plus Web Push for supported mobile/desktop browsers.
 let serverAlarms=[];
 async function loadAlarms(){try{serverAlarms=(await api("/api/alarms")).alarms;renderAlarms()}catch(e){toast(e.message)}}
@@ -148,7 +184,7 @@ let onlineIds=new Set(),knownUnread=new Set();
 async function refreshPresence(){try{let d=await api("/api/presence");onlineIds=new Set(d.online);renderUsers()}catch{}}
 async function loadFriends(){
  try{
-  let d=await api("/api/friends"),pending=d.friendships.filter(f=>f.to===me.id&&f.status==="pending");
+  let d=await api("/api/friends");users=[...new Map([...users,...(d.users||[])].map(u=>[u.id,u])).values()];let pending=d.friendships.filter(f=>f.to===me.id&&f.status==="pending");
   $("friendRequests").innerHTML=pending.map(f=>{let u=users.find(x=>x.id===f.from);return `<div class="userrow"><span>${esc(u?.display_name||"사용자")}</span><button class="mini" data-accept="${f.id}">수락</button><button class="ghost mini" data-reject="${f.id}">거절</button></div>`}).join("")||"새 친구 요청이 없어.";
   let accepted=d.friendships.filter(f=>f.status==="accepted").map(f=>users.find(u=>u.id===(f.from===me.id?f.to:f.from))).filter(Boolean);
   $("friendsList").innerHTML=accepted.map(u=>`<div class="userrow" data-friend="${u.id}">👤 ${esc(u.display_name)}</div>`).join("")||'<span class="sub">아직 친구가 없어.</span>';
@@ -159,7 +195,7 @@ async function loadFriends(){
 }
 $("friendRequestsBtn").onclick=loadFriends;
 $("selfChatEntry").onclick=async()=>{
- openChat();active=null;activeGroup=null;leaveBtn().classList.add("hidden");$("chatTitle").textContent="나와의 채팅";$("chatSub").textContent="나만 볼 수 있는 개인 메모";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.add("hidden"));
+ openChat();active=null;activeGroup=null;$("chatTitle").textContent="나와의 채팅";$("chatSub").textContent="나만 볼 수 있는 개인 메모";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.add("hidden"));
  $("messageInput").disabled=$("sendBtn").disabled=false;$("attachBtn").disabled=true;
  await loadSelfNotes();
 };
@@ -173,7 +209,7 @@ $("composer").onsubmit=async e=>{
 $("notifyBtn").onclick=$("railNotify").onclick=enablePush;
 async function checkMessageNotifications(){
  if(!me||!("Notification" in window)||Notification.permission!=="granted")return;
- try{const d=await getConversations();for(const c of d.conversations){const u=users.find(x=>x.id===c.user),latest=c.lastIncoming;if(!u||!latest||Date.now()-new Date(latest.created_at).getTime()>=20000)continue;if(!knownUnread.has(latest.id)){knownUnread.add(latest.id);if(!active||active.id!==u.id){playTone(520,.12);new Notification(u.display_name+"님의 새 메시지",{body:latest.content||"첨부 파일"})}}}}catch{}
+ for(const u of users){try{let rows=(await api("/api/messages/"+u.id)).messages;let latest=rows.filter(m=>m.to===me.id&&Date.now()-new Date(m.created_at).getTime()<20000).at(-1);if(latest&&!knownUnread.has(latest.id)){knownUnread.add(latest.id);if(!active||active.id!==u.id){playTone(520,.12);new Notification(u.display_name+"님의 새 메시지",{body:latest.content||"첨부 파일"})}}}catch{}}
 }
 const priorRefresh=refresh;
 refresh=async(...args)=>{await priorRefresh(...args);await refreshPresence();await loadFriends();await checkMessageNotifications()};
