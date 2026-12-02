@@ -1,4 +1,5 @@
 const express=require("express"),session=require("express-session"),helmet=require("helmet"),bcrypt=require("bcryptjs"),fs=require("fs"),path=require("path"),crypto=require("crypto"),multer=require("multer"),{Pool}=require("pg"),connectPgSimple=require("connect-pg-simple"),rateLimit=require("express-rate-limit");
+const {createQueuedWriter}=require("./lib/queued-writer");
 const app=express(),PORT=process.env.PORT||3000,DATA=path.join(__dirname,"data"),PUB=path.join(__dirname,"public");
 let webpush=null,admin=null,apn=null;
 try{webpush=require("web-push");}catch{}
@@ -62,19 +63,33 @@ const production=process.env.NODE_ENV==="production",databaseUrl=process.env.DAT
 if(production&&!process.env.SESSION_SECRET)throw new Error("SESSION_SECRET 환경변수가 필요합니다.");
 if(production&&!databaseUrl)throw new Error("공개 배포에는 DATABASE_URL(PostgreSQL)이 필요합니다.");
 const pool=databaseUrl?new Pool({connectionString:databaseUrl,ssl:process.env.DATABASE_SSL==="disable"?false:{rejectUnauthorized:false},max:5,idleTimeoutMillis:30000,connectionTimeoutMillis:10000}):null;
-const saveQueues={};
+const persistCollection=pool?createQueuedWriter(
+  async(k,payload)=>pool.query("INSERT INTO mysocial_data (collection, payload, updated_at) VALUES ($1,$2::jsonb,NOW()) ON CONFLICT (collection) DO UPDATE SET payload=EXCLUDED.payload, updated_at=NOW()",[k,payload]),
+  (k,err)=>console.error("DB 저장 실패:",k,err.message)
+):null;
 const save=k=>{
-  if(!pool){fs.writeFileSync(path.join(DATA,k+".json"),JSON.stringify(db[k],null,2));return Promise.resolve();}
-  saveQueues[k]=(saveQueues[k]||Promise.resolve()).then(()=>pool.query("INSERT INTO mysocial_data (collection, payload, updated_at) VALUES ($1,$2::jsonb,NOW()) ON CONFLICT (collection) DO UPDATE SET payload=EXCLUDED.payload, updated_at=NOW()",[k,JSON.stringify(db[k])])).catch(err=>{console.error("DB 저장 실패:",k,err.message);});
-  return saveQueues[k];
+  if(!keys.includes(k))return Promise.reject(new Error("알 수 없는 데이터 컬렉션: "+k));
+  if(!pool){
+    try{fs.writeFileSync(path.join(DATA,k+".json"),JSON.stringify(db[k],null,2));return Promise.resolve();}
+    catch(err){return Promise.reject(err);}
+  }
+  let payload;
+  try{payload=JSON.stringify(db[k]);}
+  catch(err){return Promise.reject(err);}
+  return persistCollection(k,payload);
 };
 async function initStorage(){
   if(!pool)return;
+  await pool.query("SELECT 1");
   await pool.query("CREATE TABLE IF NOT EXISTS mysocial_data (collection TEXT PRIMARY KEY, payload JSONB NOT NULL DEFAULT '[]'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   for(const k of keys){
     const found=await pool.query("SELECT payload FROM mysocial_data WHERE collection=$1",[k]);
-    if(found.rowCount){db[k]=found.rows[0].payload;}
-    else {await pool.query("INSERT INTO mysocial_data(collection,payload) VALUES($1,$2::jsonb)",[k,JSON.stringify(db[k])]);}
+    if(found.rowCount){
+      if(!Array.isArray(found.rows[0].payload))throw new Error("DB 데이터 형식 오류: "+k+" 컬렉션은 배열이어야 합니다.");
+      db[k]=found.rows[0].payload;
+    }else{
+      await pool.query("INSERT INTO mysocial_data(collection,payload) VALUES($1,$2::jsonb)",[k,JSON.stringify(db[k])]);
+    }
   }
 }
 const cloudinaryEnabled=!!(process.env.CLOUDINARY_CLOUD_NAME&&process.env.CLOUDINARY_API_KEY&&process.env.CLOUDINARY_API_SECRET);
