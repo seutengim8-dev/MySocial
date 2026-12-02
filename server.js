@@ -186,7 +186,7 @@ app.post("/api/login",authLimiter,async(q,s)=>{
   const code=newCode();
   try{await sendLoginCode(u.email,code);}catch(e){return s.status(503).json({error:e.message});}
   q.session.uid=null;
-  q.session.loginChallenge={kind:"login",userId:u.id,codeHash:hashCode(code),expiresAt:Date.now()+5*60*1000,attempts:0,lastSentAt:Date.now()};
+  q.session.loginChallenge={kind:"login",userId:u.id,remember:q.body.remember!==false,codeHash:hashCode(code),expiresAt:Date.now()+5*60*1000,attempts:0,lastSentAt:Date.now()};
   s.json({ok:true,requiresEmailVerification:true,message:"인증번호를 가입된 이메일로 보냈어. 5분 안에 입력해 줘."});
 });
 app.post("/api/login/verify",otpLimiter,async(q,s)=>{
@@ -206,7 +206,7 @@ app.post("/api/login/verify",otpLimiter,async(q,s)=>{
     if(!u||u.suspended){delete q.session.loginChallenge;return s.status(401).json({error:"계정을 확인할 수 없어. 다시 로그인해 줘."});}
     if(!u.email_verified){u.email_verified=true;await save("users");}
   }
-  await regen(q);q.session.uid=u.id;q.session.cookie.originalMaxAge=REMEMBER_MS;q.session.cookie.maxAge=REMEMBER_MS;await saveSess(q);
+  await regen(q);q.session.uid=u.id;if(c.remember===false){q.session.cookie.originalMaxAge=null;q.session.cookie.maxAge=null;}else{q.session.cookie.originalMaxAge=REMEMBER_MS;q.session.cookie.maxAge=REMEMBER_MS;}await saveSess(q);
   s.json({user:safe(u)});
 });
 app.post("/api/login/resend",otpLimiter,async(q,s)=>{

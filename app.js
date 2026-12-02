@@ -28,7 +28,7 @@ async function registerNativePush(){
 }
 function enter(){ if("serviceWorker"in navigator){navigator.serviceWorker.register("/sw.js").then(()=>syncExistingPush()).catch(()=>{});} registerNativePush(); $("authView").classList.add("hidden");$("appView").classList.remove("hidden");$("topName").textContent=me.display_name;$("meName").textContent=me.display_name;$("adminBtn").classList.toggle("hidden",me.role!=="admin");refresh();clearInterval(poll);poll=setInterval(()=>{refresh(false);if(active)loadDM();else if(activeGroup)chooseGroup(activeGroup);else if($("chatTitle").textContent==="나와의 채팅")loadSelfNotes();heartbeat();checkCallInbox();syncCall();refreshPresence()},2500)}
 async function refresh(){try{let g=await api("/api/groups");groups=g.groups;renderUsers();renderGroups();renderRecent()}catch{}}
-async function login(){$("signupExtra").classList.add("hidden");try{const d=await api("/api/login",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value})});if(d.user){me=d.user;enter();return}if(d.requiresEmailVerification){$("otpBox").classList.remove("hidden");$("authMsg").textContent=d.message||"인증번호를 보냈어.";$("otpCode").value="";$("otpCode").focus()}}catch(e){$("authMsg").textContent=e.message}}
+async function login(){$("signupExtra").classList.add("hidden");try{const d=await api("/api/login",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value,remember:$("rememberMe").checked})});if(d.user){me=d.user;enter();return}if(d.requiresEmailVerification){$("otpBox").classList.remove("hidden");$("authMsg").textContent=d.message||"인증번호를 보냈어.";$("otpCode").value="";$("otpCode").focus()}}catch(e){$("authMsg").textContent=e.message}}
 $("signIn").onclick=login;
 $("signUp").onclick=async()=>{
  if($("signupExtra").classList.contains("hidden")){$("otpBox").classList.add("hidden");$("signupExtra").classList.remove("hidden");$("authMsg").textContent="표시 이름을 정하고 동의 항목을 확인한 뒤 다시 눌러줘.";return}
@@ -105,44 +105,21 @@ $("callBtn").onclick=async()=>{
   $("callTitle").textContent=active.display_name+"에게 전화 중";$("callStatus").textContent="상대방 응답을 기다리는 중...";$("callModal").classList.remove("hidden");
  }catch(e){toast(e.message);if(rtc){rtc.close();rtc=null}}
 };
-// ---- 수신 전화: 받거나 거절하거나 상대가 끊을 때까지 계속 울림 ----
-let incomingCall=null,vibTimer=null;
-function stopVibrate(){if(vibTimer)clearInterval(vibTimer);vibTimer=null;try{navigator.vibrate&&navigator.vibrate(0)}catch{}}
-function startVibrate(){stopVibrate();const buzz=()=>{try{navigator.vibrate&&navigator.vibrate([500,250,500,250,900])}catch{}};buzz();vibTimer=setInterval(buzz,2500)}
-async function closeCallNotifications(){try{const reg=await navigator.serviceWorker?.getRegistration();if(!reg)return;for(const n of await reg.getNotifications())if((n.tag||"").startsWith("call-"))n.close()}catch{}}
-function stopIncoming(msg){incomingCall=null;stopTone();stopVibrate();$("incomingModal")?.classList.add("hidden");closeCallNotifications();if(msg)toast(msg)}
 async function checkCallInbox(){
  if(callId)return;
  try{
-  const c=(await api("/api/calls/inbox")).call;
-  // 울리는 중인데 상대가 끊었거나(또는 시간이 지나) 더는 받을 수 없으면 멈춤
-  if(incomingCall&&(!c||c.id!==incomingCall.id||c.status!=="ringing")){stopIncoming("전화가 끊겼어.");return}
-  if(!c||c.status!=="ringing"||c.id===seenIncoming)return;
-  seenIncoming=c.id;incomingCall=c;
-  const caller=users.find(u=>u.id===c.from);
-  $("incomingTitle").textContent="📞 "+(caller?.display_name||"사용자")+" 님의 전화";
-  $("incomingModal").classList.remove("hidden");
-  startRing();startVibrate();
- }catch(e){console.warn("수신 전화 확인 실패:",e.message)}
-}
-async function acceptIncoming(){
- const c=incomingCall;if(!c)return;
- const caller=users.find(u=>u.id===c.from);
- try{
+  let c=(await api("/api/calls/inbox")).call;if(!c||c.id===seenIncoming)return;seenIncoming=c.id;
+  let caller=users.find(u=>u.id===c.from);
+  startRing();
+  if(!confirm((caller?.display_name||"사용자")+" 님의 음성 통화야. 받을까?")){stopTone();await api(`/api/calls/${c.id}`,{method:"PATCH",body:JSON.stringify({status:"rejected"})});return}
   if(!navigator.mediaDevices?.getUserMedia)throw Error("마이크는 localhost 또는 HTTPS에서 사용할 수 있어.");
-  stopIncoming();callId=c.id;callRole="callee";remoteIceSeen=0;await makePeer();
+  stopTone();callId=c.id;callRole="callee";remoteIceSeen=0;await makePeer();
   await rtc.setRemoteDescription(new RTCSessionDescription(c.offer));await flushRemoteIce();
-  const answer=await rtc.createAnswer();await rtc.setLocalDescription(answer);
+  let answer=await rtc.createAnswer();await rtc.setLocalDescription(answer);
   await api(`/api/calls/${callId}`,{method:"PATCH",body:JSON.stringify({status:"accepted",answer:rtc.localDescription})});
   $("callTitle").textContent=(caller?.display_name||"사용자")+" 님과 통화 중";$("callStatus").textContent="연결 중...";$("callModal").classList.remove("hidden");
  }catch(e){toast(e.message);if(callId)hangup()}
 }
-async function rejectIncoming(){
- const c=incomingCall;stopIncoming();
- if(c)try{await api(`/api/calls/${c.id}`,{method:"PATCH",body:JSON.stringify({status:"rejected"})})}catch{}
-}
-$("incomingAccept")&&($("incomingAccept").onclick=acceptIncoming);
-$("incomingReject")&&($("incomingReject").onclick=rejectIncoming);
 async function syncCall(){
  if(!callId||!rtc)return;
  try{
@@ -168,8 +145,7 @@ $("audioEnableBtn").onclick=async()=>{try{await $("remoteAudio").play();$("audio
 let toneContext=null,toneTimer=null,toneOsc=[];
 function stopTone(){if(toneTimer)clearInterval(toneTimer);toneTimer=null;toneOsc.forEach(o=>{try{o.stop()}catch{}});toneOsc=[]}
 function playTone(freq=660,duration=.18){try{toneContext=toneContext||new (window.AudioContext||window.webkitAudioContext)();if(toneContext.state==="suspended")toneContext.resume();const o=toneContext.createOscillator(),g=toneContext.createGain();o.frequency.value=freq;o.type="sine";g.gain.setValueAtTime(.0001,toneContext.currentTime);g.gain.exponentialRampToValueAtTime(.12,toneContext.currentTime+.02);g.gain.exponentialRampToValueAtTime(.0001,toneContext.currentTime+duration);o.connect(g);g.connect(toneContext.destination);o.start();o.stop(toneContext.currentTime+duration+.03)}catch{}}
-function ringOnce(){[[0,784],[190,988],[560,784],[750,988]].forEach(([t,f])=>setTimeout(()=>{if(toneTimer)playTone(f,.17)},t))}
-function startRing(){stopTone();toneTimer=setInterval(ringOnce,2300);ringOnce()}
+function startRing(){stopTone();playTone(740,.25);toneTimer=setInterval(()=>{playTone(740,.25);setTimeout(()=>playTone(880,.25),330)},1500)}
 // Server-synchronised alarms plus Web Push for supported mobile/desktop browsers.
 let serverAlarms=[];
 async function loadAlarms(){try{serverAlarms=(await api("/api/alarms")).alarms;renderAlarms()}catch(e){toast(e.message)}}
