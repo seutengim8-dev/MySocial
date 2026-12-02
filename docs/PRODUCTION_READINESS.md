@@ -75,3 +75,14 @@ The first incremental code change is on branch `step1-storage-hardening`:
 - Added `npm test` with Node's built-in test runner and focused tests for queue ordering, independent collections, error propagation, and queue recovery.
 
 Important limitations: this does **not** yet solve cross-instance lost updates caused by whole-collection JSONB replacement. Existing routes that call `save()` without awaiting it can only log a failed write; their HTTP response may already have succeeded. Those routes must be converted to await persistence or replaced with transactional repository operations before production. No database migration or existing user-data rewrite is included in this step.
+
+
+## Step 2 implementation note (migration safety preparation)
+
+Branch `step2-migration-safety` adds documentation only:
+
+- `docs/DATABASE_MIGRATION_PLAN.md`: staged expand/backfill/verify/switch/contract approach, collection mapping, and rollback gates.
+- `docs/DATABASE_BACKUP_RESTORE.md`: PostgreSQL backup and staging-restore runbook, including the separate Render disk / JSON file / media backup requirement.
+- `docs/DATABASE_INVENTORY_TEMPLATE.md`: per-collection count, ID, orphan-reference, and verification worksheet.
+
+No production database was accessed, no backup was created, no SQL migration was run, and no application storage behavior was changed. The actual migration remains blocked until the deployed source of truth is confirmed, backups are restored successfully to staging, and anonymized field-level inventories are complete.
