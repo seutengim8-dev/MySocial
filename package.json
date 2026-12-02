@@ -6,7 +6,8 @@
     "start": "node server.js",
     "cap:sync": "cap sync",
     "cap:android": "cap open android",
-    "cap:ios": "cap open ios"
+    "cap:ios": "cap open ios",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=18"
