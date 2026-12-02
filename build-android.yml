@@ -4,6 +4,9 @@ name: Build Android APK
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: windows-latest
@@ -40,6 +43,7 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
+          if (-not $env:GOOGLE_SERVICES_JSON_BASE64) { throw "GOOGLE_SERVICES_JSON_BASE64 시크릿이 없어. Settings -> Secrets and variables -> Actions 에 등록해줘." }
           npx cap add android
           $target = Join-Path $PWD 'android/app/google-services.json'
           [IO.File]::WriteAllBytes($target, [Convert]::FromBase64String($env:GOOGLE_SERVICES_JSON_BASE64))
@@ -47,6 +51,24 @@ jobs:
       - name: Apply call-ringing code
         shell: pwsh
         run: ./apply-android-call.ps1 -ServerUrl "${{ vars.SERVER_URL }}"
+
+      - name: Use fixed signing key
+        shell: pwsh
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if (-not $env:DEBUG_KEYSTORE_BASE64) { throw "DEBUG_KEYSTORE_BASE64 시크릿이 없어. 먼저 'Create signing key' 워크플로를 실행해서 키를 만들고 시크릿에 등록해줘." }
+          $dir = Join-Path $HOME '.android'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          [IO.File]::WriteAllBytes((Join-Path $dir 'debug.keystore'), [Convert]::FromBase64String($env:DEBUG_KEYSTORE_BASE64))
+
+      - name: Bump versionCode
+        shell: pwsh
+        run: |
+          $p = Join-Path $PWD 'android/app/build.gradle'
+          $t = [IO.File]::ReadAllText($p)
+          $t = [regex]::Replace($t, 'versionCode\s+\d+', "versionCode $env:GITHUB_RUN_NUMBER")
+          [IO.File]::WriteAllText($p, $t, (New-Object System.Text.UTF8Encoding($false)))
 
       - name: Build debug APK
         shell: pwsh

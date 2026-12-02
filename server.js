@@ -82,8 +82,10 @@ let cloudinary=null;
 if(cloudinaryEnabled){cloudinary=require("cloudinary").v2;cloudinary.config({cloud_name:process.env.CLOUDINARY_CLOUD_NAME,api_key:process.env.CLOUDINARY_API_KEY,api_secret:process.env.CLOUDINARY_API_SECRET,secure:true});}
 app.use(helmet({contentSecurityPolicy:false}));app.use(express.json({limit:"2mb"}));app.use(express.urlencoded({extended:false}));
 app.set("trust proxy",1);
+// 로그인한 사용자는 로그아웃하기 전까지 유지된다. (쿠키 최대 수명 약 400일, 접속할 때마다 연장)
+const REMEMBER_MS=400*24*60*60*1000;
 const PgSession=connectPgSimple(session);
-app.use(session({name:"mysocial.sid",store:pool?new PgSession({pool,tableName:"mysocial_sessions",createTableIfMissing:true}):undefined,secret:process.env.SESSION_SECRET||"mysocial-local-only-change-this-secret-4-0",resave:false,saveUninitialized:false,cookie:{httpOnly:true,sameSite:"lax",secure:production,maxAge:86400000}}));
+app.use(session({name:"mysocial.sid",store:pool?new PgSession({pool,tableName:"mysocial_sessions",createTableIfMissing:true}):undefined,secret:process.env.SESSION_SECRET||"mysocial-local-only-change-this-secret-4-0",resave:false,saveUninitialized:false,rolling:true,cookie:{httpOnly:true,sameSite:"lax",secure:production,maxAge:86400000}}));
 app.use(express.static(PUB));
 // 업로드: 확장자/MIME이 아니라 실제 파일 내용(매직 바이트)으로 종류를 확인하고, 이름은 서버가 정한다.
 class UploadError extends Error{}
@@ -204,7 +206,7 @@ app.post("/api/login/verify",otpLimiter,async(q,s)=>{
     if(!u||u.suspended){delete q.session.loginChallenge;return s.status(401).json({error:"계정을 확인할 수 없어. 다시 로그인해 줘."});}
     if(!u.email_verified){u.email_verified=true;await save("users");}
   }
-  await regen(q);q.session.uid=u.id;await saveSess(q);
+  await regen(q);q.session.uid=u.id;q.session.cookie.originalMaxAge=REMEMBER_MS;q.session.cookie.maxAge=REMEMBER_MS;await saveSess(q);
   s.json({user:safe(u)});
 });
 app.post("/api/login/resend",otpLimiter,async(q,s)=>{
