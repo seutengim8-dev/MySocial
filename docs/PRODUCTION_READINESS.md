@@ -15,9 +15,9 @@ This document tracks the work required before treating MySocial as a production 
 
 ### P0 — Data integrity and availability
 - [ ] Replace whole-collection JSONB read/modify/write persistence with transactional, row-level relational storage (or another concurrency-safe design).
-- [ ] Make persistence failures visible to callers; do not silently swallow database write errors.
+- [x] Make awaited persistence failures reject to callers; fire-and-forget writes are logged (remaining route-level await coverage is still required).
 - [ ] Add migrations, indexes, constraints, and a tested backup/restore procedure.
-- [ ] Add graceful shutdown and database connection/error handling.
+- [x] Verify database connectivity and stored collection shape during startup.\n- [ ] Add graceful shutdown and database connection/error handling.
 - [ ] Verify the hosting plan's persistence, sleep, limits, and recovery characteristics.
 
 ### P0 — Security and privacy
@@ -62,3 +62,16 @@ This document tracks the work required before treating MySocial as a production 
 - Health checks, error monitoring, and rollback are operational.
 - Privacy, terms, consent, and data-retention requirements have been reviewed for the actual launch jurisdictions.
 
+
+
+## Step 1 implementation note (storage write safety)
+
+The first incremental code change is on branch `step1-storage-hardening`:
+
+- Writes to the same collection are serialized through a reusable queue.
+- A failed write is logged and its returned promise rejects; a later write is still allowed to run.
+- JSON serialization is captured when `save()` is called, rather than later when the queued callback executes.
+- Startup checks PostgreSQL connectivity and refuses to load a collection whose JSONB payload is not an array.
+- Added `npm test` with Node's built-in test runner and focused tests for queue ordering, independent collections, error propagation, and queue recovery.
+
+Important limitations: this does **not** yet solve cross-instance lost updates caused by whole-collection JSONB replacement. Existing routes that call `save()` without awaiting it can only log a failed write; their HTTP response may already have succeeded. Those routes must be converted to await persistence or replaced with transactional repository operations before production. No database migration or existing user-data rewrite is included in this step.
