@@ -1,4 +1,15 @@
 node_modules/
 .env
-data/*.json
+.env.local
+.env.*.local
+data/
 !data/.gitkeep
+public/uploads/
+*.log
+.DS_Store
+.vscode/
+.idea/
+*.pem
+*.key
+coverage/
+.nyc_output/
