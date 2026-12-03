@@ -1,16 +1,25 @@
-MySocial - 만 14세 미만 가입 차단 (생년월일 방식)
+MySocial db.js 수정 - "ms_users_email_uniq 중복 키" 서버 시작 실패 해결
 
-files/ 안의 4개 파일을 레포에 같은 경로로 올리면 됨.
-  server.js, public/app.js, public/index.html, legal/privacy.html
-주의: 이 파일들은 PR #8(public 동기화 + 로그인 크래시 수정)이 이미 들어간 상태 위에 만든 거라
-  PR #8 폴더(C)의 server.js / public/app.js / public/index.html 대신 이걸 올려야 함. (둘 다 올리면 이쪽이 덮어써야 함)
-  PR #5 server.js 패치(B)를 반영할 거면 server.js가 겹치니까 따로 합쳐야 함.
-age-gate.patch: 위 변경분만 따로 본 diff (PR #8 기준)
+원인
+  예전 mysocial_data 의 users 에 같은 이메일(대소문자만 달라도 같은 이메일) 계정이 2개 이상 있음.
+  새 DB 구조(db.js 4.6)는 lower(email) 유니크 인덱스가 있어서, 예전 데이터를 옮기다가 충돌 -> 서버 종료(exit 1).
+  이전 작업은 롤백돼서 데이터는 안 날아갔고, 예전 mysocial_data 도 그대로 있음.
 
-동작
-- 가입 화면: "만 14세 이상이야" 체크박스 -> 생년월일 입력칸
-- 서버가 한국 시간 기준 만 나이를 계산해서 14세 미만이면 403 + 해당 브라우저 세션 24시간 가입 잠금
-- 생년월일은 DB에 저장 안 함(나이 확인에만 사용)
-- privacy.html에 "생년월일은 저장하지 않음" 문구 추가
-테스트: 만 나이 계산 9케이스 통과(생일 당일/하루 전/미래/없는 날짜/KST 경계),
-        로컬 서버 /api/register 6시나리오 확인
+수정
+  db.js 한 파일만 레포 루트에 덮어써서 올리면 됨.
+  예전 데이터를 옮길 때 같은 이메일 계정이 여러 개면 한 개만 그대로 두고(인증된 것 > 이미 소문자인 것 > 먼저 만든 것),
+  나머지는 이메일을 dup-<id>@duplicate.invalid 로 바꾸고 정지 상태로 옮김. 원래 이메일은 extra.original_email 에 남음.
+  배포 로그에 "[경고] 예전 데이터에 같은 이메일 계정이 여러 개라 ..." 가 나오면 그게 정상 동작.
+
+확인용 SQL (읽기 전용)
+  -- 예전 데이터에서 중복 이메일 찾기
+  SELECT lower(u->>'email') AS email, count(*) AS n, array_agg(u->>'id') AS ids
+  FROM mysocial_data, jsonb_array_elements(payload) u
+  WHERE collection='users' GROUP BY 1 HAVING count(*) > 1;
+
+  -- 수정 후 정지 처리된 중복 계정 보기
+  SELECT id, display_name, extra->>'original_email' AS original_email, extra->>'duplicate_of' AS kept_id
+  FROM ms_users WHERE extra ? 'duplicate_of';
+
+테스트: 진짜 Postgres 로 재현 -> 기존 db.js 는 같은 에러로 실패, 수정본은 통과.
+  (대소문자만 다른 경우 / 완전히 같은 이메일 경우 둘 다 확인, 메시지 등 다른 데이터는 그대로 옮겨짐)
