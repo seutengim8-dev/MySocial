@@ -1,0 +1,50 @@
+/* MySocial 설치 버튼 포인트 + 안내 모달 (기존 다크 테마 색상에 맞춤) */
+#installBtn { border-color: #6d8cff; }
+
+/* 화면 맨 아래 설치 영역: 모바일에서 눈에 잘 띄게 크게 */
+.install-footer { margin: 18px auto 8px; text-align: center; }
+.install-footer #installBtn {
+  width: 100%;
+  max-width: 420px;
+  padding: 14px 18px;
+  font-size: 16px;
+}
+
+.ms-install-modal {
+  position: fixed;
+  inset: 0;
+  background: #050914bf;
+  display: grid;
+  place-items: center;
+  z-index: 70;
+  padding: 16px;
+}
+.ms-install-card {
+  width: min(380px, 100%);
+  background: #111a2e;
+  border: 1px solid #25334f;
+  color: #edf3ff;
+  border-radius: 18px;
+  padding: 22px;
+  line-height: 1.6;
+}
+.ms-install-card h3 { margin: 0 0 12px; }
+.ms-install-card ol { padding-left: 20px; margin: 0 0 16px; }
+.ms-install-card p { margin: 0 0 16px; color: #93a4c2; }
+.ms-install-card button { width: 100%; }
+
+.ms-install-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  background: #17223a;
+  border: 1px solid #25334f;
+  color: #edf3ff;
+  padding: 12px 18px;
+  border-radius: 12px;
+  font-size: 14px;
+  z-index: 80;
+  max-width: 90vw;
+  text-align: center;
+}
