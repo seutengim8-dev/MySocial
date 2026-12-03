@@ -4,13 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#10172a">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/install.css">
 <title>MySocial 앱 다운로드</title>
 <style>
 :root{--bg:#0b1020;--panel:#111a2e;--line:#25334f;--text:#edf3ff;--muted:#93a4c2;--blue:#6d8cff;--cyan:#54d6d0}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at 10% 0%,#182747 0,transparent 32%),var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,sans-serif}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at 10% 0%,#182747 0,transparent 32%),var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,sans-serif}
 main{width:min(560px,100%);padding:28px;background:var(--panel);border:1px solid var(--line);border-radius:22px}
 .logo{width:48px;height:48px;border-radius:16px;display:grid;place-items:center;background:linear-gradient(135deg,var(--blue),var(--cyan));color:#081225;font-weight:950;font-size:25px}
-h1{margin:18px 0 6px}p{color:var(--muted)}.button{display:block;text-align:center;margin:22px 0 12px;padding:14px 18px;border-radius:13px;background:linear-gradient(120deg,var(--blue),#8b72f4);color:white;text-decoration:none;font-weight:800}
+h1{margin:18px 0 6px}h2{margin:26px 0 6px;font-size:17px}p{color:var(--muted)}
+.button{display:block;width:100%;text-align:center;margin:18px 0 12px;padding:14px 18px;border:0;border-radius:13px;background:linear-gradient(120deg,var(--blue),#8b72f4);color:#fff;text-decoration:none;font:inherit;font-weight:800;cursor:pointer}
 .note{padding:13px;border:1px solid var(--line);border-radius:12px;background:#0d1629;color:var(--muted);font-size:13px}
 a.back{color:var(--cyan);text-decoration:none}
 </style>
@@ -18,17 +23,33 @@ a.back{color:var(--cyan);text-decoration:none}
 <body>
 <main>
 <div class="logo">M</div>
-<h1>MySocial Android 앱</h1>
-<p>Android 휴대폰에 APK를 다운로드해 설치할 수 있어.</p>
-<a class="button" href="/downloads/mysocial.apk" download>⬇ APK 다운로드</a>
+<h1>MySocial 설치하기</h1>
+<p>컴퓨터는 바탕화면 앱으로, 폰은 홈 화면 앱으로 설치돼.</p>
+
+<button id="installBtn" class="button" type="button">⬇ 앱 설치</button>
 <div class="note">
-<strong>설치 안내</strong><br>
-1. 다운로드한 APK 파일을 열어.<br>
-2. Android에서 안내하는 설치 절차를 진행해.<br>
-3. 설치가 끝나면 홈 화면에서 MySocial을 실행해.<br><br>
-기기에 따라 브라우저에서 다운로드한 앱 설치를 허용하라는 안내가 표시될 수 있어.
+<strong>기기별 안내</strong><br>
+• <b>컴퓨터(크롬/엣지)</b>: 위 버튼 누르고 설치 → 바탕화면·시작 메뉴에 아이콘이 생겨.<br>
+• <b>안드로이드(크롬)</b>: 위 버튼 누르고 설치 → 홈 화면에 앱으로 추가돼.<br>
+• <b>아이폰(Safari)</b>: 공유 버튼 ⬆️ → <b>홈 화면에 추가</b>.
 </div>
+
+<section id="apkBox" hidden>
+<h2>Android APK</h2>
+<p>APK 파일로 직접 설치할 수도 있어.</p>
+<a class="button" href="/downloads/mysocial.apk" download>⬇ APK 다운로드</a>
+<div class="note">다운로드한 APK를 열어 설치해. 기기에 따라 브라우저에서 받은 앱 설치를 허용하라는 안내가 표시될 수 있어.</div>
+</section>
+
 <p><a class="back" href="/">← MySocial 홈으로</a></p>
 </main>
+<script src="/install.js"></script>
+<script>
+// APK 파일이 실제로 있을 때만 APK 영역을 보여준다. (없으면 서버가 HTML을 돌려주므로 숨김)
+fetch('/downloads/mysocial.apk',{method:'HEAD'}).then(function(r){
+  var t=r.headers.get('content-type')||'';
+  if(r.ok&&t.indexOf('text/html')<0)document.getElementById('apkBox').hidden=false;
+}).catch(function(){});
+</script>
 </body>
 </html>

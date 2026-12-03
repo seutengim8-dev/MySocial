@@ -66,6 +66,9 @@ let cloudinary=null;
 if(cloudinaryEnabled){cloudinary=require("cloudinary").v2;cloudinary.config({cloud_name:process.env.CLOUDINARY_CLOUD_NAME,api_key:process.env.CLOUDINARY_API_KEY,api_secret:process.env.CLOUDINARY_API_SECRET,secure:true});}
 app.use(helmet({contentSecurityPolicy:false}));app.use(express.json({limit:"2mb"}));app.use(express.urlencoded({extended:false}));
 app.set("trust proxy",1);
+// Express 4는 async 핸들러에서 던진 에러를 못 잡아서 프로세스가 죽을 수 있다. 모든 라우트 핸들러를 감싸서 500으로 돌려준다.
+const failReq=(e,s)=>{console.error("요청 처리 오류:",e&&e.message?e.message:e);if(!s.headersSent)s.status(500).json({error:"서버 오류가 났어. 잠시 후 다시 시도해 줘."})};
+for(const m of ["get","post","patch","put","delete"]){const orig=app[m].bind(app);app[m]=(p,...hs)=>orig(p,...hs.map(h=>typeof h==="function"&&h.length<4?(q,s,n)=>{try{const r=h(q,s,n);if(r&&typeof r.catch==="function")r.catch(e=>failReq(e,s))}catch(e){failReq(e,s)}}:h))}
 // 로그인한 사용자는 로그아웃하기 전까지 유지된다. (쿠키 최대 수명 약 400일, 접속할 때마다 연장)
 const REMEMBER_MS=400*24*60*60*1000;
 const PgSession=connectPgSimple(session);
@@ -138,7 +141,7 @@ function destroyMedia(url){
 const mediaInUse=(url,except)=>db.messages.some(x=>x!==except&&x.file&&x.file.url===url)||db.reels.some(r=>r.url===url);
 // 삭제된 메시지는 첨부파일/반응을 내려주지 않는다. (예전에 삭제된 데이터도 가려진다)
 const publicMessage=m=>m.deleted_at?{...m,file:null,reactions:[]}:m;
-function auth(q,s,n){q.user=db.users.find(u=>u.id===q.session.uid);if(!q.user)return s.status(401).json({error:"로그인이 필요해."});if(q.user.suspended)return s.status(403).json({error:"이용이 정지된 계정이야."});const allowlisted=adminEmails.has(q.user.email)&&q.user.email_verified===true,granted=!!q.user.admin_granted_by;const shouldAdmin=allowlisted||granted;if((q.user.role==="admin")!==shouldAdmin){q.user.role=shouldAdmin?"admin":"user";save("users")}n()}
+function auth(q,s,n){q.user=db.users.find(u=>u.id===q.session.uid);if(!q.user)return s.status(401).json({error:"로그인이 필요해."});if(q.user.suspended)return s.status(403).json({error:"이용이 정지된 계정이야."});const allowlisted=adminEmails.has(q.user.email)&&q.user.email_verified===true,granted=!!q.user.admin_granted_by;const shouldAdmin=allowlisted||granted;if((q.user.role==="admin")!==shouldAdmin){q.user.role=shouldAdmin?"admin":"user";save("users")}try{const r=n();if(r&&typeof r.catch==="function")r.catch(e=>failReq(e,s))}catch(e){failReq(e,s)}}
 const adminOnly=(q,s,fn)=>auth(q,s,()=>q.user.role==="admin"?fn():s.status(403).json({error:"운영자만 쓸 수 있어."}));
 app.get("/api/health",(q,s)=>s.json({ok:true,storage:pool?"postgresql":"local-json",media:cloudinaryEnabled?"cloudinary":"local-disk"}));
 const otpSendAt=new Map();
@@ -164,7 +167,7 @@ app.post("/api/register",authLimiter,async(q,s)=>{
 });
 app.post("/api/login",authLimiter,async(q,s)=>{
   let u=db.users.find(x=>x.email===clean(q.body.email,120).toLowerCase());
-  if(!u||!await bcrypt.compare(q.body.password||"",u.passwordHash))return s.status(401).json({error:"이메일 또는 비밀번호가 맞지 않아."});
+  if(!u||!await bcrypt.compare(typeof q.body.password==="string"?q.body.password:"",u.passwordHash))return s.status(401).json({error:"이메일 또는 비밀번호가 맞지 않아."});
   if(u.suspended)return s.status(403).json({error:"이용이 정지된 계정이야."});
   if(!emailOtpReady)return s.status(503).json({error:"2단계 이메일 인증이 아직 설정되지 않았어. 운영자가 RESEND_API_KEY와 MAIL_FROM을 등록해야 로그인할 수 있어."});
   const code=newCode();
@@ -300,7 +303,7 @@ app.delete("/api/reels/:rid",(q,s)=>auth(q,s,()=>{const i=db.reels.findIndex(x=>
 
 // 회원 탈퇴: 비밀번호 확인 후 계정과 관련 데이터를 모두 삭제한다.
 app.delete("/api/account",(q,s)=>auth(q,s,async()=>{
-  if(!await bcrypt.compare(q.body.password||"",q.user.passwordHash))return s.status(401).json({error:"비밀번호가 맞지 않아."});
+  if(!await bcrypt.compare(typeof q.body.password==="string"?q.body.password:"",q.user.passwordHash))return s.status(401).json({error:"비밀번호가 맞지 않아."});
   const uid=q.user.id;
   db.messages.filter(m=>m.from===uid||m.to===uid).forEach(m=>destroyMedia(m.file?.url));
   db.reels.filter(r=>r.user===uid).forEach(r=>destroyMedia(r.url));
@@ -365,6 +368,9 @@ app.get(["/admin","/admin/"],(q,s)=>{s.set("Cache-Control","no-store");s.sendFil
 app.get('/download', (q, s) => s.sendFile(path.join(PUB, "download.html")));
 
 app.get("*", (q, s) => s.sendFile(path.join(PUB, "index.html")));
+// 마지막 안전망: 동기 에러/잘못된 JSON 등은 JSON으로 돌려주고, 잡히지 않은 Promise 에러는 로그만 남기고 서버는 살려둔다.
+app.use((err,q,s,n)=>{if(s.headersSent)return n(err);const status=err&&(err.status||err.statusCode);if(status>=400&&status<500)return s.status(status).json({error:err.type==="entity.parse.failed"?"요청 형식이 올바르지 않아.":"요청을 처리할 수 없어."});console.error("처리되지 않은 오류:",err&&err.message?err.message:err);s.status(500).json({error:"서버 오류가 났어. 잠시 후 다시 시도해 줘."})});
+process.on("unhandledRejection",e=>console.error("처리되지 않은 Promise 오류:",e&&e.message?e.message:e));
 // 서버가 꺼지기 전(배포/재시작 때 Render가 SIGTERM을 보낸다)에 아직 끝나지 않은 저장을 마무리한다.
 for(const sig of ["SIGTERM","SIGINT"])process.on(sig,async()=>{try{await flushAll()}catch(e){console.error("종료 전 저장 실패:",e.message)}process.exit(0)});
 initStorage().then(async()=>{try{let dirty=false;for(const m of db.messages)if(m.deleted_at&&(m.file||(m.reactions&&m.reactions.length))){const u=m.file&&m.file.url;m.file=null;m.reactions=[];dirty=true;if(u&&!mediaInUse(u,m))destroyMedia(u)}if(dirty)await save("messages")}catch(e){console.error("삭제 메시지 첨부 정리 실패:",e.message)}return app.listen(PORT,()=>console.log("MySocial 4.6 실행 중: http://localhost:"+PORT));}).catch(err=>{console.error("스토리지 초기화 실패:",err);process.exit(1);});
