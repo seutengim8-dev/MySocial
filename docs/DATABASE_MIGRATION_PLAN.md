@@ -1,46 +1,39 @@
-# MySocial Database Migration Plan
+# MySocial Database Migration Status
 
-Status: 설계 + 실행 가이드 (아직 프로덕션에 적용하지 말 것)
+## 현재 상태 (2026-12 기준)
 
-## 현재 문제
-- `mysocial_data` 테이블에 컬렉션별로 **JSONB 배열 하나**를 통째로 저장
-- 서버가 전체를 메모리에 올리고, 수정 후 다시 통째로 씀
-- 동시 요청 / 여러 인스턴스에서 **lost update** 발생 가능
+**이미 적용된 것**
+- 컬렉션별 정규화 테이블 (`ms_users`, `ms_messages`, ...)
+- 바뀐 행만 INSERT/UPDATE/DELETE 하는 diff 저장
+- 컬렉션별 쓰기 큐 (직렬화)
+- 예전 `mysocial_data` JSONB → 새 테이블 자동 이전 (`legacy_import_v1`)
+- 이메일 중복 계정 처리
+- `save()` 실패 시 호출자에게 에러 전파 (최근 수정)
 
-## 목표
-1. 기존 데이터 손실 없이 정규화된 테이블로 이전
-2. 롤백 가능하게 단계적으로 진행
-3. 애플리케이션이 row-level 트랜잭션을 쓰도록 변경
+**아직 남은 것**
+- 서버 코드(`server.js`)에서 중요한 `save()` 호출을 모두 `await` 하고 실패 시 적절한 HTTP 에러 반환
+- 메모리 배열(`db.users` 등)을 직접 수정하는 구조를 repository 패턴으로 점진 분리 (장기)
+- 다중 인스턴스 환경에서의 동시성 (지금은 단일 인스턴스 전제)
 
-## 단계별 실행 계획
+## save() 사용 규칙
 
-### Phase A. 인벤토리 + 백업 (필수)
-1. 현재 프로덕션 DB 정확한 정보 확인
-2. `pg_dump` 또는 제공자 백업으로 백업
-3. **복원 테스트**까지 완료
-4. `data/*.json` + Cloudinary 미디어도 별도 백업
+```js
+// 좋은 예
+try {
+  // ... db.messages.push(...) 등 수정 ...
+  await save("messages");
+  res.json({ ok: true });
+} catch (err) {
+  console.error(err);
+  res.status(500).json({ error: "저장에 실패했어. 다시 시도해 줘." });
+}
 
-### Phase B. 스키마 추가 (expand)
-- 기존 `mysocial_data`는 건드리지 않음
-- 새 테이블들만 CREATE
+// 나쁜 예 (에러를 무시함)
+save("messages");  // await 없음
+res.json({ ok: true });
+```
 
-### Phase C. 백필 (backfill)
-- 컬렉션별로 배치로 읽어서 새 테이블에 INSERT
-- 원래 id 유지
-
-### Phase D. 검증
-- 카운트 일치
-- ID 중복/orphans 체크
-- 스테이징에서 실제 기능 테스트
-
-### Phase E. 애플리케이션 전환
-- repository 레이어 도입
-- 컬렉션 하나씩 새 테이블로 읽기/쓰기 전환
-
-### Phase F. 정리 (contract)
-- 롤백 기간 후 구 JSONB 구조 제거
-
-## 다음 액션
-1. 레포 정리 (`CLEANUP_TODO.md` 참고)
-2. QueuedWriter 적용해서 현재 쓰기라도 안전하게
-3. 그 다음에 이 마이그레이션 시작
+## 다음 권장 작업
+1. `server.js`에서 `save(` 호출하는 곳을 찾아서, 중요한 경로(가입/로그인/메시지/친구/업로드 등)는 `await` + try/catch 처리
+2. 백업/복원 절차 문서화 및 한 번 연습
+3. 유저가 늘어나기 전에 부하 테스트

@@ -1,20 +1,26 @@
-# MySocial 당장 손봐야 할 우선순위 Top 5
+# MySocial 우선순위 (업데이트)
 
-## 1. 레포 정리 (가장 시급)
-- `CLEANUP_TODO.md` 참고
+## 완료된 것
+- [x] 정규화 테이블 + diff 저장 (`db.js`)
+- [x] 컬렉션별 쓰기 큐
+- [x] `save()` 에러 전파 수정
+- [x] legacy JSONB → 새 테이블 자동 이전
+- [x] 기본 rate-limit / helmet / 파일 시그니처 검사 등
 
-## 2. 쓰기 경로 안전하게 만들기
-- `lib/queued-writer.js` 사용
-- 모든 `save()` 호출을 await 하고 실패 시 에러 반환
+## 지금 하면 좋은 것
+1. **server.js 의 save() await 처리**
+   - 가입, 로그인 완료, 메시지 전송, 친구 요청, 업로드, 프로필 수정 등
+   - 실패 시 500 + 사용자에게 재시도 안내
 
-## 3. 기본 인증/권한 점검
-- 모든 API에 로그인 여부 확인
-- ownership 체크
-- rate-limit 적용
+2. **백업 확인**
+   - Neon/Render 쪽에서 자동 백업 켜져 있는지
+   - 한 번 복원 테스트 해보기
 
-## 4. 환경변수 & 보안 기본기
-- `.env.example` 정리
-- SESSION_SECRET 충분히 긴 값 사용
+3. **레포 정리** (선택)
+   - `CLEANUP_TODO.md` 참고
+   - 안 해도 기능에는 문제 없음
 
-## 5. 최소한의 테스트
-- `npm test` / `npm run check:syntax` 사용
+## 나중에
+- repository 레이어로 메모리 배열 직접 수정 줄이기
+- 테스트 커버리지 늘리기
+- 다중 인스턴스 대응
