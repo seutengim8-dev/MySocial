@@ -1,4 +1,4 @@
-const express=require("express"),session=require("express-session"),helmet=require("helmet"),bcrypt=require("bcryptjs"),fs=require("fs"),path=require("path"),crypto=require("crypto"),multer=require("multer"),{Pool}=require("pg"),connectPgSimple=require("connect-pg-simple"),rateLimit=require("express-rate-limit");
+const express=require("express"),session=require("express-session"),helmet=require("helmet"),bcrypt=require("bcryptjs"),fs=require("fs"),path=require("path"),crypto=require("crypto"),multer=require("multer"),connectPgSimple=require("connect-pg-simple"),rateLimit=require("express-rate-limit");
 const app=express(),PORT=process.env.PORT||3000,DATA=path.join(__dirname,"data"),PUB=path.join(__dirname,"public");
 let webpush=null,admin=null,apn=null;
 try{webpush=require("web-push");}catch{}
@@ -55,28 +55,12 @@ function sendPush(userId,payload){
   }
 }
 fs.mkdirSync(DATA,{recursive:true});fs.mkdirSync(path.join(PUB,"uploads"),{recursive:true});
-const keys=["users","messages","friends","groups","groupMessages","reports","blocks","reels","calls","presence","selfMessages","alarms","pushSubscriptions","deviceTokens","adminLogs"],db={};
-for(const k of keys){const f=path.join(DATA,k+".json");if(!fs.existsSync(f))fs.writeFileSync(f,"[]");db[k]=JSON.parse(fs.readFileSync(f,"utf8"));}
+// 저장소: 컬렉션마다 진짜 Postgres 테이블(ms_*)이 있고, 바뀐 행만 저장한다. (자세한 내용은 db.js)
+const {pool,db,keys,save,initStorage,flushAll}=require("./db");
 const id=()=>crypto.randomUUID(),now=()=>new Date().toISOString(),clean=(v,n=2000)=>typeof v==="string"?v.trim().slice(0,n):"";
 const production=process.env.NODE_ENV==="production",databaseUrl=process.env.DATABASE_URL;
 if(production&&!process.env.SESSION_SECRET)throw new Error("SESSION_SECRET 환경변수가 필요합니다.");
 if(production&&!databaseUrl)throw new Error("공개 배포에는 DATABASE_URL(PostgreSQL)이 필요합니다.");
-const pool=databaseUrl?new Pool({connectionString:databaseUrl,ssl:process.env.DATABASE_SSL==="disable"?false:{rejectUnauthorized:false},max:5,idleTimeoutMillis:30000,connectionTimeoutMillis:10000}):null;
-const saveQueues={};
-const save=k=>{
-  if(!pool){fs.writeFileSync(path.join(DATA,k+".json"),JSON.stringify(db[k],null,2));return Promise.resolve();}
-  saveQueues[k]=(saveQueues[k]||Promise.resolve()).then(()=>pool.query("INSERT INTO mysocial_data (collection, payload, updated_at) VALUES ($1,$2::jsonb,NOW()) ON CONFLICT (collection) DO UPDATE SET payload=EXCLUDED.payload, updated_at=NOW()",[k,JSON.stringify(db[k])])).catch(err=>{console.error("DB 저장 실패:",k,err.message);});
-  return saveQueues[k];
-};
-async function initStorage(){
-  if(!pool)return;
-  await pool.query("CREATE TABLE IF NOT EXISTS mysocial_data (collection TEXT PRIMARY KEY, payload JSONB NOT NULL DEFAULT '[]'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
-  for(const k of keys){
-    const found=await pool.query("SELECT payload FROM mysocial_data WHERE collection=$1",[k]);
-    if(found.rowCount){db[k]=found.rows[0].payload;}
-    else {await pool.query("INSERT INTO mysocial_data(collection,payload) VALUES($1,$2::jsonb)",[k,JSON.stringify(db[k])]);}
-  }
-}
 const cloudinaryEnabled=!!(process.env.CLOUDINARY_CLOUD_NAME&&process.env.CLOUDINARY_API_KEY&&process.env.CLOUDINARY_API_SECRET);
 let cloudinary=null;
 if(cloudinaryEnabled){cloudinary=require("cloudinary").v2;cloudinary.config({cloud_name:process.env.CLOUDINARY_CLOUD_NAME,api_key:process.env.CLOUDINARY_API_KEY,api_secret:process.env.CLOUDINARY_API_SECRET,secure:true});}
@@ -135,7 +119,7 @@ async function sendLoginCode(to,code){
 // 프로필에는 허용한 필드만 남긴다(저장할 때도, 내보낼 때도). 예전에 저장된 쓰레기 값도 여기서 걸러진다.
 const cleanProfile=p=>{p=p&&typeof p==="object"&&!Array.isArray(p)?p:{};return{bio:clean(p.bio,160),avatar_emoji:clean(p.avatar_emoji,8),theme:Number.isInteger(p.theme)&&p.theme>=0&&p.theme<=5?p.theme:0}};
 // 반응은 진짜 이모지만 허용한다(HTML/문자 주입 방지).
-const EMOJI_ONLY=/^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[‍️⃣#*0-9])+$/u,EMOJI_HAS=/\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u;
+const EMOJI_ONLY=/^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[\u200d\ufe0f\u20e3#*0-9])+$/u,EMOJI_HAS=/\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u;
 const cleanEmoji=v=>{if(typeof v!=="string")return "";const t=v.trim();return t.length>0&&t.length<=16&&EMOJI_ONLY.test(t)&&EMOJI_HAS.test(t)?t:""};
 const safe=u=>({id:u.id,email:u.email,display_name:u.display_name,role:u.role,profile:cleanProfile(u.profile)});
 // 다른 사용자에게 보여주는 공개용 정보: 이메일은 절대 포함하지 않는다.
@@ -356,8 +340,8 @@ app.post("/api/self-messages",(q,s)=>auth(q,s,()=>{let content=clean(q.body.cont
 
 // 끝난 걸로 보는 통화: 1분 넘게 안 받은 전화, 또는 통화 중인데 한쪽이 5분 넘게 접속 신호(presence)가 없는 경우
 const staleCall=c=>{const t=Date.now(),created=new Date(c.created_at).getTime();if(c.status==="ringing")return t-created>60000;if(c.status!=="accepted")return false;const seen=u=>{const p=db.presence.find(x=>x.user===u);return p?new Date(p.last_seen).getTime():created};return t-Math.min(seen(c.from),seen(c.to))>300000};
-// Presence and WebRTC signaling
-app.post("/api/presence",(q,s)=>auth(q,s,()=>{let p=db.presence.find(x=>x.user===q.user.id);if(!p){p={user:q.user.id};db.presence.push(p)}p.last_seen=now();save("presence");s.json({ok:true})}));
+// Presence and WebRTC signaling (presence/calls 는 일시 데이터라서 DB에 저장하지 않고 메모리에서만 쓴다)
+app.post("/api/presence",(q,s)=>auth(q,s,()=>{let p=db.presence.find(x=>x.user===q.user.id);if(!p){p={user:q.user.id};db.presence.push(p)}p.last_seen=now();s.json({ok:true})}));
 app.get("/api/presence",(q,s)=>auth(q,s,()=>s.json({online:db.presence.filter(p=>Date.now()-new Date(p.last_seen).getTime()<45000).map(p=>p.user)})));
 app.get("/api/calls/inbox",(q,s)=>auth(q,s,()=>{let c=db.calls.find(x=>x.to===q.user.id&&["ringing","accepted"].includes(x.status)&&!staleCall(x));s.json({call:c||null})}));
 app.post("/api/calls",(q,s)=>auth(q,s,()=>{let to=clean(q.body.to,100);if(!db.users.some(u=>u.id===to))return s.status(404).json({error:"사용자를 찾을 수 없어."});if(blockedEither(q.user.id,to))return s.status(403).json({error:"통화를 걸 수 없어."});{let swept=false;for(const c of db.calls)if(staleCall(c)){c.status="ended";swept=true}if(swept)save("calls")}if(db.calls.some(c=>["ringing","accepted"].includes(c.status)&&(c.from===q.user.id||c.to===q.user.id)))return s.status(409).json({error:"이미 통화 중이야."});if(!q.body.offer||typeof q.body.offer!=="object")return s.status(400).json({error:"통화 연결 정보가 없어."});let c={id:id(),from:q.user.id,to,status:"ringing",offer:q.body.offer,answer:null,fromIce:[],toIce:[],created_at:now()};db.calls.push(c);save("calls");const callerName=q.user.display_name||"MySocial 친구";sendPush(to,{kind:"incoming-call",callId:c.id,title:"📞 "+callerName,body:"수신 전화 · MySocial 음성 통화",url:"/?incomingCall="+encodeURIComponent(c.id),tag:"call-"+c.id,requireInteraction:true,sender:callerName});s.status(201).json({call:c})}));
@@ -381,4 +365,6 @@ app.get(["/admin","/admin/"],(q,s)=>{s.set("Cache-Control","no-store");s.sendFil
 app.get('/download', (q, s) => s.sendFile(path.join(PUB, "download.html")));
 
 app.get("*", (q, s) => s.sendFile(path.join(PUB, "index.html")));
-initStorage().then(async()=>{try{let dirty=false;for(const m of db.messages)if(m.deleted_at&&(m.file||(m.reactions&&m.reactions.length))){const u=m.file&&m.file.url;m.file=null;m.reactions=[];dirty=true;if(u&&!mediaInUse(u,m))destroyMedia(u)}if(dirty)await save("messages")}catch(e){console.error("삭제 메시지 첨부 정리 실패:",e.message)}return app.listen(PORT,()=>console.log("MySocial 4.5 실행 중: http://localhost:"+PORT));}).catch(err=>{console.error("스토리지 초기화 실패:",err);process.exit(1);});
+// 서버가 꺼지기 전(배포/재시작 때 Render가 SIGTERM을 보낸다)에 아직 끝나지 않은 저장을 마무리한다.
+for(const sig of ["SIGTERM","SIGINT"])process.on(sig,async()=>{try{await flushAll()}catch(e){console.error("종료 전 저장 실패:",e.message)}process.exit(0)});
+initStorage().then(async()=>{try{let dirty=false;for(const m of db.messages)if(m.deleted_at&&(m.file||(m.reactions&&m.reactions.length))){const u=m.file&&m.file.url;m.file=null;m.reactions=[];dirty=true;if(u&&!mediaInUse(u,m))destroyMedia(u)}if(dirty)await save("messages")}catch(e){console.error("삭제 메시지 첨부 정리 실패:",e.message)}return app.listen(PORT,()=>console.log("MySocial 4.6 실행 중: http://localhost:"+PORT));}).catch(err=>{console.error("스토리지 초기화 실패:",err);process.exit(1);});
