@@ -34,6 +34,7 @@
 
   let screenRtc = null;
   let screenTurnConfigured = false;
+  let screenTurnPortOne = false;
   let screenStream = null;
   let audioStream = null;
   let screenCallId = null;
@@ -599,11 +600,21 @@
     });
   }
 
+  function hasTurnPortOne(iceServers) {
+    return Array.isArray(iceServers) && iceServers.some((server) => {
+      const urls = Array.isArray(server && server.urls) ? server.urls : [server && server.urls];
+      return urls.some((url) => typeof url === "string" && /^turns?:[^/?]+:1(?:\?|$)/i.test(url));
+    });
+  }
+
   function connectionFailureMessage() {
-    if (screenTurnConfigured) {
-      return "TURN 서버로 다른 Wi-Fi·모바일 데이터·유선 인터넷 간 연결을 지원해. 연결이 계속 실패하면 TURN 서버 주소, 포트(UDP/TCP/TLS), 인증정보와 가동 상태를 확인해줘.";
+    if (screenTurnPortOne) {
+      return "TURN 포트가 1로 설정돼 있어. Metered 주소의 포트 80/443으로 바꿔줘.";
     }
-    return "다른 Wi-Fi·모바일 데이터·유선 인터넷 간 연결을 지원하려면 TURN 서버가 필요해. 운영자에게 TURN_URLS와 TURN_SECRET(또는 TURN_USERNAME/TURN_CREDENTIAL)을 배포 환경에 설정해 달라고 해줘.";
+    if (screenTurnConfigured) {
+      return "화면 연결 실패. TURN 주소와 인증정보를 확인해줘.";
+    }
+    return "화면 연결 실패. 다른 네트워크에서는 TURN 설정이 필요해.";
   }
 
   async function rtcConfig() {
@@ -619,10 +630,12 @@
       iceTransportPolicy: "all",
     };
     screenTurnConfigured = false;
+    screenTurnPortOne = false;
     try {
       const remote = await api("/api/rtc/config");
       if (remote && Array.isArray(remote.iceServers) && remote.iceServers.length) {
         screenTurnConfigured = hasTurnServer(remote.iceServers);
+        screenTurnPortOne = hasTurnPortOne(remote.iceServers);
         cfg = {
           ...cfg,
           ...remote,
@@ -631,6 +644,7 @@
       }
     } catch (_) {
       screenTurnConfigured = false;
+      screenTurnPortOne = false;
     }
     return cfg;
   }
