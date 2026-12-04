@@ -39,6 +39,8 @@ services:
         value: com.seutengim8.mysocial
       - key: TURN_URLS
         sync: false
+      - key: TURN_SECRET
+        sync: false
       - key: TURN_USERNAME
         sync: false
       - key: TURN_CREDENTIAL
