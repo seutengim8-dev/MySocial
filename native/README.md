@@ -1,17 +1,15 @@
-# MySocial 4.5 native push / calling integration
+# MySocial native push, calling, and screen capture integration
 
-This release adds the server-side native-token registry and delivery adapters. The web app remains usable as before. The Android/iOS projects are intentionally not checked in as generated projects; create them from this project with the Capacitor CLI after installing dependencies.
+This release adds the server-side native-token registry and delivery adapters. The web app remains usable as before. The Android/iOS Capacitor projects are checked in, and native screen capture is wired into both mobile targets.
 
-## Create native projects
+## Native project setup
 
 ```bash
 npm install
-npx cap add android
-npx cap add ios
 npx cap sync
 ```
 
-Application IDs are fixed to `com.seutengim.mysocial` on both platforms. Open Android Studio / Xcode to finish signing and build. A browser/PWA alone cannot display the OS-native Telecom/CallKit incoming-call screen.
+Application IDs are fixed to `com.seutengim8.mysocial` on both platforms. Open Android Studio / Xcode to finish signing and build. A browser/PWA alone cannot display the OS-native Telecom/CallKit incoming-call screen.
 
 ## Server environment
 
@@ -28,8 +26,8 @@ The backend exposes authenticated `POST /api/native/register` and `POST /api/nat
 
 ## Android completion
 
-1. Create a Firebase project, add Android app ID `com.seutengim.mysocial`, download `google-services.json` into `android/app/` (do not commit secrets/config if your policy forbids it), and enable Cloud Messaging.
-2. Apply the `native/android/AndroidManifest-additions.xml` entries to the generated manifest. In the root Gradle plugins block apply `com.google.gms.google-services` (matching the Firebase docs), then add `implementation("com.google.firebase:firebase-messaging:24.1.0")` to the app dependencies. Copy both Kotlin files in `native/android/app/src/main/java/...` into the matching package path.
+1. Create a Firebase project, add Android app ID `com.seutengim8.mysocial`, download `google-services.json` into `android/app/` (do not commit secrets/config if your policy forbids it), and enable Cloud Messaging.
+2. The screen-capture foreground-service declarations and permissions are already in `android/app/src/main/AndroidManifest.xml`. For the separate push/call starter, merge only its required entries from `native/android/AndroidManifest-additions.xml`; configure the Google services plugin and Firebase dependency for push as described by Firebase.
 3. Implement the full-screen activity and `ConnectionService` against the call signaling API before claiming Telecom integration is complete. The included service file is a registration/notification starter, not a complete Telecom connection implementation.
 4. Android 13+ notification permission and Android 14+ full-screen intent restrictions must be handled in the native app. Full-screen intents are subject to OS/user policy.
 
@@ -42,4 +40,26 @@ The backend exposes authenticated `POST /api/native/register` and `POST /api/nat
 
 ## Important limitation
 
-This archive provides the server delivery layer, Capacitor shell configuration, token registration, and native integration starters. It is **not yet a signed/installable Android or iOS app**, and it does **not** claim completed Android Telecom / iOS CallKit end-to-end calling. Those final steps require generated native projects, Firebase and Apple credentials, platform capabilities, and real-device testing. WebRTC signaling/media also still needs to be connected to the native accept/answer/end actions.
+The Android and iOS Capacitor projects are checked in, with screen capture connected to native capture bridges. The projects are **not signed release builds**, and this work does **not** claim completed Android Telecom / iOS CallKit end-to-end calling. Native app signing, Apple App Group provisioning, Firebase and Apple credentials, and real-device testing are still required for distribution. WebRTC signaling/media also still needs to be connected to native accept/answer/end actions.
+
+## Native screen sharing
+
+The web page uses the registered `MySocialScreenCapture` Capacitor plugin in the checked-in native apps. After OS consent, captured frames become a canvas video track and travel through the existing WebRTC call. The normal website/PWA cannot gain native capture permissions from these files.
+
+### Android
+
+1. The native project and MediaProjection plugin/service are in `android/`. The `MainActivity` registration, required manifest permissions, and foreground service are already wired.
+2. Run `npx cap sync android`, open the project in Android Studio, and build/install it on an Android device.
+3. Test the OS capture-consent prompt, stop/revoke behavior, and sharing while switching between apps on a real device.
+
+The Android bridge sends downscaled JPEG frames through the Capacitor bridge at a limited frame rate before they enter the existing WebRTC track. This trades resolution/frame rate for compatibility and has not been performance-tested on a device.
+
+### iOS
+
+Full-device capture requires Apple's ReplayKit Broadcast Upload Extension; in-app `getDisplayMedia` cannot be assumed in a WKWebView.
+
+1. The iOS app target and ReplayKit Upload Extension are already included in `ios/App/App.xcodeproj`; the app group is `group.com.seutengim8.mysocial`.
+2. In Xcode, select your Apple developer team and ensure that team has the matching App Group entitlement for both bundle IDs.
+3. Build and test the ReplayKit broadcast picker, frame handoff, user cancellation, backgrounding, and stopping on a physical iPhone/iPad.
+
+The Android and Xcode projects are generated and included, but this Windows environment cannot compile either native target: Android SDK/Gradle and Xcode/device validation are still required before distributing either platform build.

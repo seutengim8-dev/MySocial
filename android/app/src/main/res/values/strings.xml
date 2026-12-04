@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MySocial</string>
+    <string name="title_activity_main">MySocial</string>
+    <string name="package_name">com.seutengim8.mysocial</string>
+    <string name="custom_url_scheme">com.seutengim8.mysocial</string>
+</resources>
