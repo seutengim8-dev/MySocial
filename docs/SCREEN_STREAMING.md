@@ -13,14 +13,26 @@
 | 모든 브라우저 완벽 지원 | Safari/일부 모바일 제한 |
 | 고품질 게임 스트리밍 | TURN/대역폭/하드웨어 의존 |
 
-## 필수 운영 설정
-모바일·다른 네트워크 간 연결이 실패하면 **TURN** 필요:
+## 운영 환경의 TURN 설정
+
+화면 공유는 STUN으로 직접 연결을 먼저 시도합니다. 서로 다른 네트워크, 엄격한 NAT 또는 방화벽 환경에서는 중계용 TURN 서버가 필요합니다. 앱은 더 이상 공용 OpenRelay 서버에 의존하지 않으므로, 배포 환경에 사용할 TURN 서버를 설정해야 합니다.
 
 ```env
 TURN_URLS=turn:your-host:3478,turns:your-host:5349
-TURN_USERNAME=...
-TURN_CREDENTIAL=...
+TURN_SECRET=your-coturn-shared-secret
 ```
+
+`TURN_SECRET`은 coturn의 `use-auth-secret` 설정과 같은 서버 전용 shared secret이어야 합니다. 앱은 사용자별 임시 자격 증명을 만들어 TURN 서버에 전달하며, shared secret은 클라이언트로 보내지 않습니다. TURN 서버에는 외부에서 접근 가능한 주소와 TURN relay 포트 범위도 설정해야 합니다.
+
+coturn의 임시 자격 증명을 사용할 수 없는 경우 정적 자격 증명도 지원합니다:
+
+```env
+TURN_URLS=turn:your-host:3478,turns:your-host:5349
+TURN_USERNAME=your-turn-username
+TURN_CREDENTIAL=your-turn-password
+```
+
+정적 TURN 자격 증명은 로그인 사용자에게 전달되므로, 장기 공유 비밀번호 대신 제한된 자격 증명을 사용하세요. TURN 환경 변수를 설정하지 않으면 STUN 직접 연결만 사용됩니다. 이때 연결이 실패하면 서버 운영자에게 TURN 설정을 요청해야 합니다. 비밀 값은 저장소에 커밋하지 말고 배포 환경 변수로 등록하세요.
 
 ## 클라이언트
 - `public/screen-call.js`

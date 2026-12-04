@@ -61,6 +61,7 @@ function sendPush(userId,payload){
 fs.mkdirSync(DATA,{recursive:true});fs.mkdirSync(path.join(PUB,"uploads"),{recursive:true});
 // 저장소: 컬렉션마다 진짜 Postgres 테이블(ms_*)이 있고, 바뀐 행만 저장한다. (자세한 내용은 db.js)
 const {pool,db,keys,save,initStorage,flushAll}=require("./db");
+const {buildIceServers}=require("./lib/rtc-config");
 const DUMMY_HASH=bcrypt.hashSync("timing-equalizer-not-a-real-password",12);
 const id=()=>crypto.randomUUID(),now=()=>new Date().toISOString(),clean=(v,n=2000)=>typeof v==="string"?v.trim().slice(0,n):"";
 const production=process.env.NODE_ENV==="production",databaseUrl=process.env.DATABASE_URL;
@@ -216,18 +217,13 @@ app.post("/api/logout",(q,s)=>q.session.destroy(()=>s.json({ok:true})));
 app.get("/api/me",(q,s)=>auth(q,s,async()=>s.json({user:safe(q.user)})));
 app.get("/api/push/public-key",(q,s)=>s.json({enabled:vapidReady,publicKey:vapidReady?process.env.VAPID_PUBLIC_KEY:null}));
 app.get("/api/rtc/config",(q,s)=>auth(q,s,async()=>{
-  const iceServers=[{urls:"stun:stun.l.google.com:19302"},{urls:"stun:stun1.l.google.com:19302"}];
-  const urls=(process.env.TURN_URLS||"").split(",").map(x=>x.trim()).filter(Boolean);
-  if(urls.length&&process.env.TURN_SECRET){
-    // coturn(use-auth-secret) 방식: 1시간짜리 임시 계정. TURN_SECRET 자체는 절대 밖으로 나가지 않는다.
-    const username=(Math.floor(Date.now()/1000)+3600)+":"+q.user.id;
-    iceServers.push({urls,username,credential:crypto.createHmac("sha1",process.env.TURN_SECRET).update(username).digest("base64")});
-  }else if(urls.length&&process.env.TURN_USERNAME&&process.env.TURN_CREDENTIAL){
-    iceServers.push({urls,username:process.env.TURN_USERNAME,credential:process.env.TURN_CREDENTIAL});
-  }else{
-    // 임시 공개 TURN(불안정할 수 있음). 서버에 TURN_URLS/TURN_USERNAME/TURN_CREDENTIAL 을 설정하면 그게 우선 쓰인다.
-    iceServers.push({urls:["turn:openrelay.metered.ca:80","turn:openrelay.metered.ca:443","turn:openrelay.metered.ca:443?transport=tcp","turns:openrelay.metered.ca:443?transport=tcp"],username:"openrelayproject",credential:"openrelayproject"});
-  }
+  const iceServers=buildIceServers({
+    turnUrls:process.env.TURN_URLS,
+    turnSecret:process.env.TURN_SECRET,
+    turnUsername:process.env.TURN_USERNAME,
+    turnCredential:process.env.TURN_CREDENTIAL,
+    userId:q.user.id,
+  });
   s.json({iceServers});
 }));
 app.post("/api/push/subscribe",pushLimiter,(q,s)=>auth(q,s,async()=>{if(!vapidReady)return s.status(503).json({error:"서버 푸시 설정이 아직 완료되지 않았어."});const sub=q.body.subscription;if(!sub||!pushEndpointOk(sub.endpoint)||!sub.keys||typeof sub.keys.p256dh!=="string"||typeof sub.keys.auth!=="string")return s.status(400).json({error:"푸시 구독 정보가 올바르지 않아."});if(db.pushSubscriptions.filter(x=>x.user===q.user.id&&x.subscription?.endpoint!==sub.endpoint).length>=10)return s.status(400).json({error:"푸시를 등록한 기기가 너무 많아."});db.pushSubscriptions=db.pushSubscriptions.filter(x=>!(x.user===q.user.id&&x.subscription?.endpoint===sub.endpoint));db.pushSubscriptions.push({id:id(),user:q.user.id,subscription:sub,created_at:now()});await save("pushSubscriptions");s.json({ok:true})}));

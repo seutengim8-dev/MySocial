@@ -19,7 +19,7 @@
  *
  * v4.2
  * - 모바일에서 화면공유 버튼 누르면 바로 "취소" 되던 문제: 모바일은 getDisplayMedia 건너뛰고 카메라로 직행
- * - 연결 실패(TURN/NAT) 완화: 공개 TURN(openrelay) + 추가 STUN 기본 포함, 서버 TURN 있으면 우선
+ * - STUN 직접 연결을 유지하고 TURN은 배포 서버 설정만 사용 (공용 릴레이 fallback 없음)
  * - 카메라 권한: 큰 버튼 하나 누르면 브라우저 네이티브 권한 팝업이 바로 뜨게 (MZ 친화)
  *   거부된 경우에만 설정 안내 표시
  */
@@ -33,6 +33,7 @@
   const $ = (id) => document.getElementById(id);
 
   let screenRtc = null;
+  let screenTurnConfigured = false;
   let screenStream = null;
   let audioStream = null;
   let screenCallId = null;
@@ -591,49 +592,46 @@
   }
 
   /* ---------- WebRTC ---------- */
+  function hasTurnServer(iceServers) {
+    return Array.isArray(iceServers) && iceServers.some((server) => {
+      const urls = Array.isArray(server && server.urls) ? server.urls : [server && server.urls];
+      return urls.some((url) => typeof url === "string" && /^turns?:/i.test(url));
+    });
+  }
+
+  function connectionFailureMessage() {
+    if (screenTurnConfigured) {
+      return "연결에 실패했어. 설정된 TURN 서버의 주소, 포트(UDP/TCP/TLS), 인증정보와 가동 상태를 확인해줘.";
+    }
+    return "앱에 TURN 서버가 설정되지 않았어. 같은 Wi-Fi에서 다시 시도하거나 운영자에게 TURN_URLS와 TURN_SECRET(또는 TURN_USERNAME/TURN_CREDENTIAL) 설정을 요청해줘.";
+  }
+
   async function rtcConfig() {
-    // 기본 STUN + 공개 TURN (연결 실패/NAT 문제 완화)
-    // 서버에 TURN_URLS / TURN_USERNAME / TURN_CREDENTIAL 설정 시 /api/rtc/config 에서 우선 사용
+    // Keep STUN available for direct connections; relay credentials come only from the server.
     let cfg = {
       iceServers: [
         { urls: "stun:stun.l.google.com:19302" },
         { urls: "stun:stun1.l.google.com:19302" },
         { urls: "stun:stun2.l.google.com:19302" },
         { urls: "stun:stun.cloudflare.com:3478" },
-        // 공개 TURN (무료, 불안정할 수 있음 — 서버 TURN 권장)
-        {
-          urls: [
-            "turn:openrelay.metered.ca:80",
-            "turn:openrelay.metered.ca:80?transport=tcp",
-            "turn:openrelay.metered.ca:443",
-            "turn:openrelay.metered.ca:443?transport=tcp",
-          ],
-          username: "openrelayproject",
-          credential: "openrelayproject",
-        },
-        {
-          urls: [
-            "turns:openrelay.metered.ca:443",
-            "turns:openrelay.metered.ca:443?transport=tcp",
-          ],
-          username: "openrelayproject",
-          credential: "openrelayproject",
-        },
       ],
       iceCandidatePoolSize: 10,
       iceTransportPolicy: "all",
     };
+    screenTurnConfigured = false;
     try {
       const remote = await api("/api/rtc/config");
       if (remote && Array.isArray(remote.iceServers) && remote.iceServers.length) {
-        // 서버 TURN이 있으면 그걸 맨 앞에
+        screenTurnConfigured = hasTurnServer(remote.iceServers);
         cfg = {
           ...cfg,
           ...remote,
           iceServers: [...remote.iceServers, ...cfg.iceServers],
         };
       }
-    } catch (_) {}
+    } catch (_) {
+      screenTurnConfigured = false;
+    }
     return cfg;
   }
 
@@ -774,16 +772,7 @@
       setStatus(stateText(pc));
       clearDisc();
       if (pc.connectionState === "failed") {
-        // 한 번 iceRestart 시도 (다른 네트워크/NAT에서 도움됨)
-        if (!pc._iceRestartTried && typeof pc.restartIce === "function") {
-          pc._iceRestartTried = true;
-          setStatus("연결 재시도 중...");
-          try {
-            pc.restartIce();
-            return;
-          } catch (_) {}
-        }
-        hangupScreen("연결에 실패했어. 서로 다른 네트워크라서 중계(TURN)가 필요해. 같은 Wi-Fi에서 다시 해보거나, 서버에 TURN을 설정해줘.");
+        hangupScreen(connectionFailureMessage());
       } else if (pc.connectionState === "disconnected") {
         discTimer = setTimeout(() => hangupScreen("연결이 끊겼어."), 8000);
       }

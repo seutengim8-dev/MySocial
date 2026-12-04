@@ -21,7 +21,7 @@
 | 항목 | 방법 |
 |------|------|
 | 커스텀 도메인 HTTPS | Render/Cloudflare |
-| TURN (통화) | `TURN_URLS` 등 환경변수 |
+| TURN (통화·화면 공유) | `TURN_URLS` 및 서버 전용 `TURN_SECRET` 등 환경변수 |
 | 로그 보관 | Render 로그 + 필요 시 외부 서비스 |
 | CSP 강화 | 지금은 API/웹뷰 호환 위해 느슨함. 안정화 후 조이기를 권장 |
 
