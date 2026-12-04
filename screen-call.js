@@ -5,15 +5,19 @@
  * - 1:1: getDisplayMedia + mic → remote <video>
  * - Group: presenter opens up to MAX_GROUP peer connections (mesh). True Discord SFU is later.
  *
- * v2 changes
- * - 대화 상대를 안 골라도 🖥️ 버튼이 먹힘: DM이 열려 있으면 바로 공유, 아니면 친구 선택 팝업이 뜸
+ * v3 changes
+ * - 🖥️ 버튼: DM 이 열려 있으면 바로 공유, 아니면 "친구 먼저 선택해 줘" 에러 대신 친구 선택 팝업이 뜸
  * - public-app-FIXED.js 의 let 변수(active, me, users ...)는 window 에 안 붙어서
  *   window.active 가 항상 undefined 였음 → 전역 렉시컬 변수를 직접 읽도록 수정
  * - 화면 선택창(getDisplayMedia)을 네트워크 요청보다 먼저 띄워서 브라우저 제스처 만료 방지
- * - boot() 가 3번 불려도 타이머/옵저버가 중복 생성되지 않게 가드
+ * - 받는 쪽: 메인 앱 checkCallInbox 가 화면공유 신호를 "음성 통화"로 오인해서 팝업이 두 번 뜨던 문제 방지
+ * - 거는 쪽: 45초 동안 응답이 없으면 자동 종료 (상대가 오프라인일 때 무한 대기 방지)
+ * - 친구 팝업: 열면 첫 버튼에 포커스, 닫으면 원래 버튼으로 포커스 복귀
+ * - boot() 가 여러 번 불려도 타이머/옵저버가 중복 생성되지 않게 가드
  */
 (function () {
   const MAX_GROUP = 4;
+  const RING_TIMEOUT_MS = 45000;
   const $ = (id) => document.getElementById(id);
 
   let screenRtc = null;
@@ -24,9 +28,12 @@
   let pendingIce = [];
   let remoteIceSeen = 0;
   let pollTimer = null;
+  let ringTimer = null;
   let groupSessions = [];
   let inboxHooked = false;
+  let inboxPatched = false;
   let titleObserved = false;
+  let lastFocusEl = null;
 
   /* ---------- 메인 앱 상태 읽기 ----------
    * public-app-FIXED.js 는 일반 <script> 라서 최상위 let 변수가 window 속성이 아님.
@@ -146,9 +153,13 @@
     return m;
   }
 
-  function closePicker() {
+  function closePicker(restoreFocus = true) {
     const m = $("screenPickModal");
     if (m) m.classList.add("hidden");
+    if (restoreFocus && lastFocusEl && lastFocusEl.focus) {
+      try { lastFocusEl.focus(); } catch (_) {}
+    }
+    lastFocusEl = null;
   }
 
   async function loadFriendList() {
@@ -168,8 +179,11 @@
   async function openFriendPicker() {
     const m = ensurePicker();
     const box = $("screenPickList");
+    lastFocusEl = document.activeElement;
     box.textContent = "친구 불러오는 중...";
     m.classList.remove("hidden");
+    const cancel = $("screenPickCancel");
+    if (cancel) cancel.focus();
 
     const friends = await loadFriendList();
     const online = gOnline();
@@ -195,11 +209,13 @@
       b.style.cssText = "width:100%;text-align:left";
       b.textContent = (isOn(u) ? "🟢 " : "⚪ ") + u.display_name + (isOn(u) ? "" : " (오프라인)");
       b.onclick = () => {
-        closePicker();
+        closePicker(false);
         pickAndStart(u);
       };
       box.appendChild(b);
     });
+    const first = box.querySelector("button");
+    if (first) first.focus();
   }
 
   function pickAndStart(u) {
@@ -247,6 +263,22 @@
 
   function isCancel(e) {
     return !!e && (e.name === "NotAllowedError" || e.name === "AbortError");
+  }
+
+  function clearRing() {
+    if (ringTimer) clearTimeout(ringTimer);
+    ringTimer = null;
+  }
+
+  // 상대가 안 받으면 자동 종료
+  function armRingTimeout() {
+    clearRing();
+    ringTimer = setTimeout(() => {
+      const noAnswer =
+        (screenRole === "caller" && screenRtc && !screenRtc.currentRemoteDescription) ||
+        (groupSessions.length && groupSessions.every((s) => !s.rtc.currentRemoteDescription));
+      if (noAnswer) hangupScreen("상대가 응답이 없어. 나중에 다시 해봐.");
+    }, RING_TIMEOUT_MS);
   }
 
   function wirePeer(pc) {
@@ -365,6 +397,7 @@
       await flushIce(screenCallId);
       showModal(to.display_name + " · 화면 공유", "상대방 응답 대기 중...");
       startPoll();
+      armRingTimeout();
     } catch (e) {
       hangupScreen();
       toast(isCancel(e) ? "화면 공유가 취소됐어." : e.message || String(e));
@@ -440,6 +473,7 @@
       const vt = screen.getVideoTracks()[0];
       if (vt) vt.onended = () => hangupScreen("방송이 종료됐어.");
       startPoll();
+      armRingTimeout();
     } catch (e) {
       hangupScreen();
       toast(isCancel(e) ? "화면 방송이 취소됐어." : e.message || String(e));
@@ -493,6 +527,7 @@
         const c = d.call;
         if (c?.answer && sess.rtc && !sess.rtc.currentRemoteDescription) {
           await sess.rtc.setRemoteDescription(c.answer);
+          clearRing();
         }
         if (c?.toIce?.length) {
           for (const cand of c.toIce) {
@@ -512,6 +547,7 @@
       }
       if (screenRole === "caller" && c.answer && !screenRtc.currentRemoteDescription) {
         await screenRtc.setRemoteDescription(c.answer);
+        clearRing();
       }
       const remoteBucket = screenRole === "caller" ? c.toIce : c.fromIce;
       if (Array.isArray(remoteBucket)) {
@@ -532,6 +568,7 @@
 
   function hangupScreen(msg) {
     stopPoll();
+    clearRing();
     if (screenCallId) {
       api(`/api/calls/${screenCallId}`, {
         method: "PATCH",
@@ -571,6 +608,26 @@
     if (msg) toast(msg);
   }
 
+  /* ---------- 받는 쪽 ---------- */
+  // 같은 신호를 두 군데(내 타이머, 메인 앱 패치)서 봐도 한 번만 묻도록 id 로 중복 방지
+  async function handleIncomingScreen(c) {
+    if (!c || !c.offer || !offerLooksLikeScreen(c.offer)) return;
+    if (c.id === window.__ms_seen_screen) return;
+    window.__ms_seen_screen = c.id;
+    if (screenCallId) return;
+    const name = gUsers().find((u) => u.id === c.from)?.display_name || "친구";
+    try {
+      if (confirm(name + " 님이 화면을 공유하려고 해. 받을까?")) {
+        await acceptIncomingScreen(c);
+      } else {
+        await api(`/api/calls/${c.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: "rejected" }),
+        });
+      }
+    } catch (_) {}
+  }
+
   function hookInbox() {
     if (inboxHooked) return;
     inboxHooked = true;
@@ -578,22 +635,35 @@
       if (screenCallId || gVoiceBusy()) return;
       try {
         const d = await api("/api/calls/inbox");
-        const c = d.call;
-        if (!c || !c.offer) return;
-        if (c.id === window.__ms_seen_screen) return;
-        if (!offerLooksLikeScreen(c.offer)) return;
-        window.__ms_seen_screen = c.id;
-        const name = gUsers().find((u) => u.id === c.from)?.display_name || "친구";
-        if (confirm(name + " 님이 화면을 공유하려고 해. 받을까?")) {
-          await acceptIncomingScreen(c);
-        } else {
-          await api(`/api/calls/${c.id}`, {
-            method: "PATCH",
-            body: JSON.stringify({ status: "rejected" }),
-          });
-        }
+        await handleIncomingScreen(d.call);
       } catch (_) {}
     }, 2000);
+  }
+
+  /**
+   * 메인 앱의 checkCallInbox 는 모든 수신 신호를 "음성 통화"로 취급해서
+   * 화면공유 신호에도 "음성 통화야. 받을까?" 를 띄웠음.
+   * 화면공유 신호면 내가 처리하고 메인 앱 쪽은 건너뛰게 감싼다.
+   * (함수 선언은 window 속성이라 덮어쓰면 메인 앱의 setInterval 이 바로 이걸 호출함)
+   */
+  function patchMainInbox() {
+    if (inboxPatched) return;
+    let orig;
+    try { orig = checkCallInbox; } catch (_) { return; }
+    if (typeof orig !== "function") return;
+    inboxPatched = true;
+    window.checkCallInbox = async function () {
+      if (!gVoiceBusy()) {
+        try {
+          const c = (await api("/api/calls/inbox")).call;
+          if (c && c.offer && offerLooksLikeScreen(c.offer)) {
+            handleIncomingScreen(c);
+            return;
+          }
+        } catch (_) {}
+      }
+      return orig.apply(this, arguments);
+    };
   }
 
   function hookHangup() {
@@ -607,6 +677,7 @@
     ensureUi();
     hookHangup();
     hookInbox();
+    patchMainInbox();
     window.MySocialScreen = {
       startScreenCall1to1,
       startGroupStream,
@@ -623,4 +694,5 @@
   }
   setTimeout(boot, 1500);
   setTimeout(boot, 4000);
+  setTimeout(boot, 8000);
 })();
