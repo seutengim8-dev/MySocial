@@ -821,7 +821,7 @@
   }
 
   async function captureScreenAndMic() {
-    const nativePlugin = window.Capacitor?.Plugins?.MySocialScreenCapture;
+    const nativePlugin = window.MySocialScreenCaptureBridge?.getPlugin?.();
     let screen;
     if (nativePlugin) {
       screen = await captureNativeScreen(nativePlugin);
@@ -830,7 +830,10 @@
         throw new Error("이 앱에 네이티브 화면 공유 기능이 없어. 화면 공유를 지원하는 MySocial 앱을 설치해줘.");
       }
       if (typeof navigator.mediaDevices?.getDisplayMedia !== "function") {
-        throw new Error("이 브라우저는 실제 화면 공유를 지원하지 않아. 지원 브라우저에서 열어줘.");
+        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+        throw new Error(isMobile
+          ? "휴대폰 화면 공유는 설치형 MySocial 앱에서 이용해줘."
+          : "현재 브라우저는 화면 공유를 지원하지 않아. Chrome이나 Edge에서 다시 시도해줘.");
       }
       screen = await navigator.mediaDevices.getDisplayMedia({
         video: {
