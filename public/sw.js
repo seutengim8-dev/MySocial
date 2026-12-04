@@ -20,11 +20,12 @@ self.addEventListener("notificationclick",event=>{
   const url=data.url||"/";
   event.waitUntil((async()=>{
     const list=await clients.matchAll({type:"window",includeUncontrolled:true});
-    for(const client of list){
-      if("focus" in client){
-        try{await client.navigate(url)}catch{}
-        return client.focus();
-      }
+    const c=list.find(x=>"focus" in x);
+    if(c){
+      // 이미 열려 있는 앱은 새로고침하지 않고 앞으로 가져온 뒤, 수신 중인 전화가 있는지 바로 확인시킨다
+      try{await c.focus()}catch{}
+      c.postMessage({type:"notification-click",kind:data.kind||"message",callId:data.callId||null,url});
+      return;
     }
     return clients.openWindow(url);
   })());
