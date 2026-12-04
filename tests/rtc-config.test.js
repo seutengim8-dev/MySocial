@@ -1,0 +1,59 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const crypto = require("crypto");
+const { buildIceServers } = require("../lib/rtc-config");
+
+test("buildIceServers returns STUN servers without an unconfigured public TURN fallback", () => {
+  const servers = buildIceServers();
+  assert.deepEqual(servers, [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+  ]);
+});
+
+test("buildIceServers uses configured static TURN credentials and trims URLs", () => {
+  const servers = buildIceServers({
+    turnUrls: " turn:relay.example.test:3478, turns:relay.example.test:5349 ",
+    turnUsername: "configured-user",
+    turnCredential: "configured-credential",
+  });
+
+  assert.deepEqual(servers.slice(2), [{
+    urls: ["turn:relay.example.test:3478", "turns:relay.example.test:5349"],
+    username: "configured-user",
+    credential: "configured-credential",
+  }]);
+});
+
+test("buildIceServers creates expiring credentials from the server-only TURN secret", () => {
+  const now = 1_800_000_000_000;
+  const secret = "test-only-secret";
+  const servers = buildIceServers({
+    turnUrls: "turn:relay.example.test:3478",
+    turnSecret: secret,
+    turnUsername: "ignored-static-user",
+    turnCredential: "ignored-static-credential",
+    userId: "user-123",
+    now,
+  });
+
+  const username = `${Math.floor(now / 1000) + 3600}:user-123`;
+  const credential = crypto.createHmac("sha1", secret).update(username).digest("base64");
+  assert.deepEqual(servers[2], {
+    urls: ["turn:relay.example.test:3478"],
+    username,
+    credential,
+  });
+  assert.equal(servers[2].username.includes(secret), false);
+});
+
+test("buildIceServers omits TURN when configured URLs lack usable credentials", () => {
+  const servers = buildIceServers({
+    turnUrls: "turn:relay.example.test:3478",
+    turnUsername: "configured-user",
+  });
+
+  assert.equal(servers.length, 2);
+});
