@@ -1,5 +1,6 @@
 /**
- * Entry point. Full app lives in server-ORIGINAL.js (already in repo).
- * Keep this file as the npm start target.
+ * Entry point.
+ * server-AWAIT-FIXED.js = full app with await save() on routes
+ * so DB write failures are visible to API handlers.
  */
-require("./server-ORIGINAL.js");
+require("./server-AWAIT-FIXED.js");
