@@ -11,7 +11,7 @@
 main{width:min(560px,100%);padding:28px;background:var(--panel);border:1px solid var(--line);border-radius:22px}
 .logo{width:48px;height:48px;border-radius:16px;display:grid;place-items:center;background:linear-gradient(135deg,var(--blue),var(--cyan));color:#081225;font-weight:950;font-size:25px}
 h1{margin:18px 0 6px}p{color:var(--muted)}.button{display:block;text-align:center;margin:22px 0 12px;padding:14px 18px;border-radius:13px;background:linear-gradient(120deg,var(--blue),#8b72f4);color:white;text-decoration:none;font-weight:800}
-.note{padding:13px;border:1px solid var(--line);border-radius:12px;background:#0d1629;color:var(--muted);font-size:13px}
+.note{padding:13px;border:1px solid var(--line);border-radius:12px;background:#0d1629;color:var(--muted);font-size:13px}.button[hidden]{display:none}
 a.back{color:var(--cyan);text-decoration:none}
 </style>
 </head>
@@ -20,7 +20,8 @@ a.back{color:var(--cyan);text-decoration:none}
 <div class="logo">M</div>
 <h1>MySocial Android 앱</h1>
 <p>Android 휴대폰에 APK를 다운로드해 설치할 수 있어.</p>
-<a class="button" href="/downloads/mysocial.apk" download>⬇ APK 다운로드</a>
+<a id="apkDownload" class="button" href="/downloads/mysocial.apk" download hidden>⬇ APK 다운로드</a>
+<p id="apkUnavailable">정식 APK가 준비 중이야. 파일이 등록되면 여기에서 다운로드할 수 있어.</p>
 <div class="note">
 <strong>설치 안내</strong><br>
 1. 다운로드한 APK 파일을 열어.<br>
@@ -30,5 +31,14 @@ a.back{color:var(--cyan);text-decoration:none}
 </div>
 <p><a class="back" href="/">← MySocial 홈으로</a></p>
 </main>
+<script>
+fetch("/downloads/mysocial.apk", { method: "HEAD", cache: "no-store" })
+  .then((response) => {
+    if (!response.ok) return;
+    document.getElementById("apkDownload").hidden = false;
+    document.getElementById("apkUnavailable").hidden = true;
+  })
+  .catch((error) => console.warn("[app-download] Could not check APK availability", error));
+</script>
 </body>
 </html>

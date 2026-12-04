@@ -13,4 +13,5 @@
     load("/screen-call.js");
   }
   load("/native-screen-capture-bridge.js", loadScreenCall, loadScreenCall);
+  load("/app-download.js");
 })();
