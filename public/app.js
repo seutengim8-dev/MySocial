@@ -1,12 +1,16 @@
 (function () {
-  function load(src, onErr) {
+  function load(src, onErr, onLoad) {
     var s = document.createElement("script");
     s.src = src;
     s.onerror = onErr || function () {};
+    s.onload = onLoad || function () {};
     document.head.appendChild(s);
   }
   load("/public-app-FIXED.js", function () {
     document.body.innerHTML = '<p style="padding:2rem;font-family:sans-serif">앱 스크립트를 불러오지 못했어. 새로고침 해줘.</p>';
   });
-  load("/screen-call.js");
+  function loadScreenCall() {
+    load("/screen-call.js");
+  }
+  load("/native-screen-capture-bridge.js", loadScreenCall, loadScreenCall);
 })();
