@@ -54,6 +54,8 @@ The web page uses the registered `MySocialScreenCapture` Capacitor plugin in the
 
 The Android bridge sends downscaled JPEG frames through the Capacitor bridge at a limited frame rate before they enter the existing WebRTC track. This trades resolution/frame rate for compatibility and has not been performance-tested on a device.
 
+For the Android Chrome download button, publish a release-signed APK at `public/downloads/mysocial.apk`. The button is shown in Android Chrome and hidden in the native app and installed PWA. The download page reports when the APK is not uploaded yet. Detecting a separately installed APK while the user remains in Chrome requires Digital Asset Links configured for the release signing certificate.
+
 ### iOS
 
 Full-device capture requires Apple's ReplayKit Broadcast Upload Extension; in-app `getDisplayMedia` cannot be assumed in a WKWebView.
@@ -62,4 +64,4 @@ Full-device capture requires Apple's ReplayKit Broadcast Upload Extension; in-ap
 2. In Xcode, select your Apple developer team and ensure that team has the matching App Group entitlement for both bundle IDs.
 3. Build and test the ReplayKit broadcast picker, frame handoff, user cancellation, backgrounding, and stopping on a physical iPhone/iPad.
 
-The Android and Xcode projects are generated and included, but this Windows environment cannot compile either native target: Android SDK/Gradle and Xcode/device validation are still required before distributing either platform build.
+The Android project compiles with `gradlew assembleDebug` when `ANDROID_HOME` points to an installed SDK. A debug APK is for testing, not distribution; publish a release-signed APK. iOS compilation still requires macOS/Xcode, and both platforms need physical-device validation before distribution.
