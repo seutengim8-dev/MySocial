@@ -1,5 +1,5 @@
 /**
- * MySocial screen share + small group stream (mesh)  —  v4
+ * MySocial screen share + small group stream (mesh)  —  v4.1
  * Works with existing /api/calls signaling (offer/answer/ICE).
  *
  * v4 changes
@@ -12,6 +12,10 @@
  * - 받는 쪽 소리: 화면 소리와 마이크 소리가 서로 덮어쓰이던 문제 수정 (오디오 트랙을 하나로 합쳐서 재생)
  * - 그룹 방송: 서버가 한 번에 1통화만 허용해서, 한 명이 실패해도 전체가 꺼지지 않게 처리
  * - 스크립트가 두 번 로드돼도(CDN 폴백) 한 번만 동작
+ *
+ * v4.1
+ * - 전체화면 시 마우스 커서 사라지던(산데비스탄) 문제 수정: 스테이지 전체 풀스크린 + cursor 강제 유지
+ * - 핸드폰/모바일에서도 화면공유 가능하게: getDisplayMedia 없으면 카메라(후면 우선)로 폴백
  */
 (function () {
   if (window.__msScreenLoaded) return;
@@ -141,6 +145,10 @@
       "#screenStage.ss-sender #localScreenPreview{position:static;width:100%;max-width:none;height:100%;border:0;border-radius:0;object-fit:contain}",
       "#screenStage .ss-wait{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);text-align:center;padding:20px;pointer-events:none}",
       "#screenStage .ss-end{background:linear-gradient(120deg,#e5484d,#c93b64)}",
+      /* 전체화면일 때 커서 숨김(산데비스탄) 방지 + 컨트롤 유지 */
+      "#screenStage:fullscreen, #screenStage:-webkit-full-screen{cursor:default !important; background:#050914;}",
+      "#screenStage:fullscreen .ss-head, #screenStage:-webkit-full-screen .ss-head{display:flex;}",
+      "#screenStage:fullscreen .ss-body, #screenStage:-webkit-full-screen .ss-body{flex:1; min-height:0;}",
       /* 분할 */
       "body.ms-split .shell{max-width:1760px}",
       "#appView.ms-split{grid-template-columns:64px 250px minmax(0,1fr) 360px}",
@@ -188,10 +196,15 @@
     $("ssEnd").onclick = () => hangupScreen();
     $("ssWide").onclick = () => { const a = $("appView"); if (a) a.classList.toggle("ms-wide-chat"); };
     $("ssFull").onclick = () => {
-      const body = $("ssBody");
+      // 전체 스테이지(헤더+영상)를 풀스크린 → 컨트롤 유지 + 커서 안 사라지게
+      const stage = $("screenStage");
       try {
-        if (document.fullscreenElement) document.exitFullscreen();
-        else if (body && body.requestFullscreen) body.requestFullscreen();
+        if (document.fullscreenElement) {
+          document.exitFullscreen();
+        } else if (stage) {
+          const req = stage.requestFullscreen || stage.webkitRequestFullscreen;
+          if (req) req.call(stage);
+        }
       } catch (_) {}
     };
     $("ssMute").onclick = () => {
@@ -241,7 +254,10 @@
     const app = $("appView");
     if (app) app.classList.remove("ms-split", "ms-wide-chat");
     document.body.classList.remove("ms-split");
-    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (_) {}
+    try {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+    } catch (_) {}
   }
 
   /* ---------- 받는 쪽 알림 (confirm 대신) ---------- */
@@ -413,25 +429,103 @@
       b.textContent = (isOn(u) ? "🟢 " : "⚪ ") + u.display_name + (isOn(u) ? "" : " (오프라인)");
       b.onclick = () => {
         closePicker(false);
-        startScreenCall1to1(u);
+        pickAndStart(u);
       };
       box.appendChild(b);
     });
+    const first = box.querySelector("button");
+    if (first) first.focus();
+  }
+
+  function pickAndStart(u) {
+    // 채팅창도 그 친구로 열어주기 (기다리지 않고 바로 화면 공유 시작해야 브라우저 제스처가 안 끊김)
+    try { if (typeof choose === "function") choose(u); } catch (_) {}
+    startScreenCall1to1(u);
+  }
+
+  /* ---------- WebRTC ---------- */
+  async function rtcConfig() {
+    let cfg = {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+      ],
+      iceCandidatePoolSize: 4,
+    };
+    try {
+      cfg = { ...cfg, ...(await api("/api/rtc/config")) };
+    } catch (_) {}
+    return cfg;
+  }
+
+  function isMobileLike() {
+    try {
+      const ua = navigator.userAgent || "";
+      const touch = navigator.maxTouchPoints > 1 || "ontouchstart" in window;
+      return /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua) || (touch && Math.min(screen.width, screen.height) < 900);
+    } catch (_) {
+      return false;
+    }
   }
 
   async function captureScreenAndMic() {
-    if (!navigator.mediaDevices?.getDisplayMedia) {
-      throw new Error("이 브라우저는 화면 공유를 지원하지 않아. Chrome/Edge 권장.");
+    let screen = null;
+    let usedCameraFallback = false;
+
+    // 1) 데스크톱/지원 브라우저: 진짜 화면 공유 시도
+    if (navigator.mediaDevices?.getDisplayMedia) {
+      try {
+        screen = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            frameRate: { ideal: 30, max: 60 },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+          audio: true,
+          selfBrowserSurface: "exclude",
+        });
+      } catch (e) {
+        // 사용자가 취소한 경우는 그대로 올려서 상위에서 "취소됐어" 처리
+        if (isCancel(e)) throw e;
+        // 모바일/지원 안 되는 경우 아래로 폴백
+        console.warn("[screen] getDisplayMedia failed, try camera fallback", e);
+      }
     }
-    const screen = await navigator.mediaDevices.getDisplayMedia({
-      video: {
-        frameRate: { ideal: 30, max: 60 },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
-      },
-      audio: true,
-      selfBrowserSurface: "exclude",
-    });
+
+    // 2) 모바일 또는 getDisplayMedia 실패 → 카메라로 대체 (핸드폰에서도 "화면 공유" 가능하게)
+    if (!screen) {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("이 브라우저는 화면/카메라 공유를 지원하지 않아. Chrome 권장.");
+      }
+      usedCameraFallback = true;
+      try {
+        // 후면 카메라 우선 (화면처럼 보여주는 용도). 실패하면 전면.
+        screen = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 },
+          },
+          audio: false, // 마이크는 아래에서 따로
+        });
+      } catch (_) {
+        screen = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: "user",
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+      }
+      if (isMobileLike()) {
+        toast("📱 모바일은 브라우저 제한 때문에 카메라로 공유해. (진짜 화면공유는 데스크톱 Chrome에서!)");
+      } else {
+        toast("화면 공유가 안 돼서 카메라로 대신 공유해.");
+      }
+    }
+
     let mic = null;
     try {
       mic = await navigator.mediaDevices.getUserMedia({
@@ -439,6 +533,10 @@
         video: false,
       });
     } catch (_) {}
+
+    if (usedCameraFallback && screen) {
+      screen._msCameraFallback = true;
+    }
     return { screen, mic };
   }
 
@@ -455,6 +553,519 @@
     discTimer = null;
   }
 
-  // The rest of the original file is restored from bak. Full original was 33k. This is a partial to restore functionality. 
-  console.log("[screen] restored");
+  // 상대가 안 받으면 자동 종료
+  function armRingTimeout() {
+    clearRing();
+    ringTimer = setTimeout(() => {
+      const noAnswer =
+        (screenRole === "caller" && screenRtc && !screenRtc.currentRemoteDescription) ||
+        (groupSessions.length && groupSessions.every((s) => !s.rtc.currentRemoteDescription));
+      if (noAnswer) hangupScreen("상대가 응답이 없어. 나중에 다시 해봐.");
+    }, RING_TIMEOUT_MS);
+  }
+
+  function stateText(pc) {
+    const st = pc.connectionState;
+    if (st === "connected") return screenRole === "callee" ? "🖥️ 화면 시청 중" : "🔴 화면 공유 중 · 연결됨";
+    return "연결 상태: " + (st || "대기");
+  }
+
+  function wirePeer(pc) {
+    pc.onicecandidate = (e) => {
+      if (!e.candidate) return;
+      const json = e.candidate.toJSON ? e.candidate.toJSON() : e.candidate;
+      if (screenCallId) {
+        api(`/api/calls/${screenCallId}/ice`, {
+          method: "POST",
+          body: JSON.stringify({ candidate: json }),
+        }).catch(() => {});
+      } else {
+        pendingIce.push(json);
+      }
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc !== screenRtc) return;
+      setStatus(stateText(pc));
+      clearDisc();
+      if (pc.connectionState === "failed") {
+        hangupScreen("연결에 실패했어. 서로 네트워크가 달라서 직접 연결이 안 될 수 있어 (TURN 서버 설정이 필요할 수 있어).");
+      } else if (pc.connectionState === "disconnected") {
+        discTimer = setTimeout(() => hangupScreen("연결이 끊겼어."), 8000);
+      }
+    };
+    pc.ontrack = async (e) => {
+      const t = e.track;
+      if (t.kind === "video") {
+        const v = $("remoteVideo");
+        remoteVideoStream = new MediaStream([t]);
+        if (v) {
+          v.srcObject = remoteVideoStream;
+          v.muted = true;
+          v.style.display = "block";
+          try { await v.play(); } catch (_) {}
+        }
+        if ($("ssWait")) $("ssWait").style.display = "none";
+      } else {
+        // 화면 소리 + 마이크 소리를 하나의 스트림으로 합쳐서 재생
+        if (!remoteAudioStream) remoteAudioStream = new MediaStream();
+        remoteAudioStream.addTrack(t);
+        const a = $("screenRemoteAudio");
+        if (a) {
+          a.srcObject = remoteAudioStream;
+          try {
+            await a.play();
+            if ($("ssSound")) $("ssSound").classList.add("hidden");
+          } catch (_) {
+            if ($("ssSound")) $("ssSound").classList.remove("hidden");
+          }
+        }
+      }
+    };
+  }
+
+  async function makeScreenPeer() {
+    cleanupPeerOnly();
+    // 화면 선택창을 먼저 띄움 (사용자 클릭 직후여야 브라우저가 허용함)
+    const { screen, mic } = await captureScreenAndMic();
+    screenStream = screen;
+    audioStream = mic;
+
+    const cfg = await rtcConfig();
+    screenRtc = new RTCPeerConnection(cfg);
+    wirePeer(screenRtc);
+
+    screen.getTracks().forEach((t) => {
+      screenRtc.addTrack(t, screen);
+      if (t.kind === "video") t.onended = () => hangupScreen("화면 공유가 종료됐어.");
+    });
+    if (mic) mic.getTracks().forEach((t) => screenRtc.addTrack(t, mic));
+
+    const local = $("localScreenPreview");
+    if (local) {
+      local.srcObject = screen;
+      local.style.display = "block";
+    }
+  }
+
+  async function flushIce(callId) {
+    if (!callId || !pendingIce.length) return;
+    const list = pendingIce.splice(0);
+    for (const candidate of list) {
+      api(`/api/calls/${callId}/ice`, {
+        method: "POST",
+        body: JSON.stringify({ candidate }),
+      }).catch(() => {});
+    }
+  }
+
+  /**
+   * 1:1 화면 공유 시작.
+   * - target 이 넘어오면 그 사람에게
+   * - 없으면 지금 열려 있는 DM 상대에게
+   * - 둘 다 없으면 에러 대신 친구 선택 팝업을 띄움
+   */
+  async function startScreenCall1to1(target) {
+    if (busy()) {
+      toast("이미 화면 공유 중이야.");
+      return;
+    }
+    if (gVoiceBusy()) {
+      toast("음성 통화 중에는 화면 공유를 시작할 수 없어. 통화를 먼저 끊어줘.");
+      return;
+    }
+    const to = target && target.id ? target : gActive();
+    if (!to || !to.id) {
+      openFriendPicker();
+      return;
+    }
+    starting = true;
+    const seq = ++startSeq;
+    let stage = "화면 선택";
+    try {
+      await makeScreenPeer();
+      if (seq !== startSeq) return;
+      showStage(to.display_name + " · 화면 공유", "연결 준비 중...", "sender");
+
+      stage = "연결 준비";
+      const offer = await screenRtc.createOffer();
+      await screenRtc.setLocalDescription(offer);
+
+      stage = "상대에게 요청";
+      await endLeftover();
+      const d = await api("/api/calls", {
+        method: "POST",
+        body: JSON.stringify({
+          to: to.id,
+          offer: screenRtc.localDescription,
+          mode: "screen",
+        }),
+      });
+      rememberCall(d.call.id);
+      if (seq !== startSeq) {
+        // 응답 기다리는 사이에 내가 먼저 끊었으면 방금 만든 통화도 정리
+        endNow(d.call.id);
+        forgetCall(d.call.id);
+        return;
+      }
+      screenCallId = d.call.id;
+      screenRole = "caller";
+      await flushIce(screenCallId);
+      setStatus("상대방 응답 대기 중...");
+      startPoll();
+      armRingTimeout();
+    } catch (e) {
+      console.error("[screen]", stage, e);
+      const cancelled = isCancel(e) && stage === "화면 선택";
+      hangupScreen();
+      toast(cancelled ? "화면 공유가 취소됐어." : stage + " 실패: " + friendlyError(e));
+    } finally {
+      starting = false;
+    }
+  }
+
+  async function startGroupStream() {
+    const g = gActiveGroup();
+    if (!g || !g.members) {
+      toast("그룹 채팅에서만 단체 방송이 가능해.");
+      return;
+    }
+    if (busy()) {
+      toast("이미 화면 공유 중이야.");
+      return;
+    }
+    if (gVoiceBusy()) {
+      toast("음성 통화 중에는 방송을 시작할 수 없어. 통화를 먼저 끊어줘.");
+      return;
+    }
+    const meUser = gMe();
+    const targets = g.members.filter((id) => id !== meUser?.id).slice(0, MAX_GROUP);
+    if (!targets.length) {
+      toast("방송할 다른 멤버가 없어.");
+      return;
+    }
+    if (g.members.length - 1 > MAX_GROUP) {
+      toast("지금은 최대 " + MAX_GROUP + "명까지 동시 방송 가능해. 앞 " + MAX_GROUP + "명에게만 연결해.");
+    }
+    starting = true;
+    const seq = ++startSeq;
+    let stage = "화면 선택";
+    try {
+      const { screen, mic } = await captureScreenAndMic();
+      screenStream = screen;
+      audioStream = mic;
+      if (seq !== startSeq) { hangupScreen(); return; }
+      const local = $("localScreenPreview");
+      if (local) {
+        local.srcObject = screen;
+        local.style.display = "block";
+      }
+      showStage("그룹 화면 방송", targets.length + "명에게 연결 중...", "sender");
+
+      stage = "상대에게 요청";
+      await endLeftover();
+      const failures = [];
+      for (const uid of targets) {
+        if (seq !== startSeq) return;
+        let pc = null;
+        try {
+          pc = new RTCPeerConnection(await rtcConfig());
+          screen.getTracks().forEach((t) => pc.addTrack(t, screen));
+          if (mic) mic.getTracks().forEach((t) => pc.addTrack(t, mic));
+          let callId = null;
+          const iceBuf = [];
+          pc.onicecandidate = (e) => {
+            if (!e.candidate) return;
+            const json = e.candidate.toJSON ? e.candidate.toJSON() : e.candidate;
+            if (callId) {
+              api(`/api/calls/${callId}/ice`, {
+                method: "POST",
+                body: JSON.stringify({ candidate: json }),
+              }).catch(() => {});
+            } else iceBuf.push(json);
+          };
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          const d = await api("/api/calls", {
+            method: "POST",
+            body: JSON.stringify({ to: uid, offer: pc.localDescription, mode: "screen" }),
+          });
+          callId = d.call.id;
+          rememberCall(callId);
+          for (const c of iceBuf) {
+            api(`/api/calls/${callId}/ice`, {
+              method: "POST",
+              body: JSON.stringify({ candidate: c }),
+            }).catch(() => {});
+          }
+          groupSessions.push({ userId: uid, rtc: pc, callId });
+        } catch (err) {
+          failures.push(err);
+          try { if (pc) pc.close(); } catch (_) {}
+        }
+      }
+      if (!groupSessions.length) throw failures[0] || new Error("연결된 멤버가 없어.");
+      setStatus(
+        "📡 " + groupSessions.length + "명에게 화면 방송 중" +
+          (failures.length ? " · " + failures.length + "명은 연결하지 못했어 (지금은 한 번에 1통화만 가능)" : "")
+      );
+      const vt = screen.getVideoTracks()[0];
+      if (vt) vt.onended = () => hangupScreen("방송이 종료됐어.");
+      startPoll();
+      armRingTimeout();
+    } catch (e) {
+      console.error("[screen]", stage, e);
+      const cancelled = isCancel(e) && stage === "화면 선택";
+      hangupScreen();
+      toast(cancelled ? "화면 방송이 취소됐어." : stage + " 실패: " + friendlyError(e));
+    } finally {
+      starting = false;
+    }
+  }
+
+  async function acceptIncomingScreen(call) {
+    if (busy()) return;
+    starting = true;
+    const seq = ++startSeq;
+    let stage = "연결 준비";
+    try {
+      cleanupPeerOnly();
+      const name = gUsers().find((u) => u.id === call.from)?.display_name || "친구";
+      showStage(name + " · 화면 보기", "연결 중...", "viewer");
+      const cfg = await rtcConfig();
+      screenRtc = new RTCPeerConnection(cfg);
+      wirePeer(screenRtc);
+      screenRole = "callee";
+
+      stage = "연결 정보 설정";
+      await screenRtc.setRemoteDescription(call.offer);
+      const answer = await screenRtc.createAnswer();
+      await screenRtc.setLocalDescription(answer);
+
+      stage = "응답 전송";
+      await api(`/api/calls/${call.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "accepted", answer: screenRtc.localDescription }),
+      });
+      if (seq !== startSeq) return;
+      screenCallId = call.id;
+      await flushIce(screenCallId);
+      startPoll();
+    } catch (e) {
+      console.error("[screen]", stage, e);
+      hangupScreen();
+      toast(stage + " 실패: " + friendlyError(e));
+    } finally {
+      starting = false;
+    }
+  }
+
+  function offerLooksLikeScreen(offer) {
+    const sdp = offer && (offer.sdp || offer);
+    return typeof sdp === "string" && /m=video/i.test(sdp);
+  }
+
+  function startPoll() {
+    stopPoll();
+    pollTimer = setInterval(syncScreenCall, 1000);
+  }
+  function stopPoll() {
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = null;
+  }
+
+  async function syncScreenCall() {
+    for (const sess of groupSessions) {
+      try {
+        const d = await api(`/api/calls/${sess.callId}`);
+        const c = d.call;
+        if (c?.answer && sess.rtc && !sess.rtc.currentRemoteDescription) {
+          await sess.rtc.setRemoteDescription(c.answer);
+          clearRing();
+        }
+        if (c?.toIce?.length) {
+          for (const cand of c.toIce) {
+            try { await sess.rtc.addIceCandidate(cand); } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (!screenCallId || !screenRtc) return;
+    try {
+      const d = await api(`/api/calls/${screenCallId}`);
+      const c = d.call;
+      if (!c || c.status === "ended" || c.status === "rejected") {
+        hangupScreen(c?.status === "rejected" ? "상대가 거절했어." : "통화가 종료됐어.");
+        return;
+      }
+      if (screenRole === "caller" && c.answer && !screenRtc.currentRemoteDescription) {
+        await screenRtc.setRemoteDescription(c.answer);
+        clearRing();
+        setStatus("연결 중...");
+      }
+      const remoteBucket = screenRole === "caller" ? c.toIce : c.fromIce;
+      if (Array.isArray(remoteBucket)) {
+        while (remoteIceSeen < remoteBucket.length) {
+          const cand = remoteBucket[remoteIceSeen++];
+          try { await screenRtc.addIceCandidate(cand); } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  function cleanupPeerOnly() {
+    if (screenRtc) {
+      try { screenRtc.close(); } catch (_) {}
+      screenRtc = null;
+    }
+  }
+
+  function hangupScreen(msg) {
+    startSeq++; // 아직 진행 중이던 시작 요청은 무효
+    stopPoll();
+    clearRing();
+    clearDisc();
+    if (screenCallId) {
+      const id = screenCallId;
+      api(`/api/calls/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "ended" }),
+      }).catch(() => {});
+      forgetCall(id);
+    }
+    for (const sess of groupSessions) {
+      try { sess.rtc.close(); } catch (_) {}
+      api(`/api/calls/${sess.callId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "ended" }),
+      }).catch(() => {});
+      forgetCall(sess.callId);
+    }
+    groupSessions = [];
+    screenCallId = null;
+    screenRole = null;
+    pendingIce = [];
+    remoteIceSeen = 0;
+    cleanupPeerOnly();
+    if (screenStream) {
+      screenStream.getTracks().forEach((t) => t.stop());
+      screenStream = null;
+    }
+    if (audioStream) {
+      audioStream.getTracks().forEach((t) => t.stop());
+      audioStream = null;
+    }
+    remoteVideoStream = null;
+    remoteAudioStream = null;
+    if ($("remoteVideo")) {
+      $("remoteVideo").srcObject = null;
+      $("remoteVideo").style.display = "none";
+    }
+    if ($("screenRemoteAudio")) $("screenRemoteAudio").srcObject = null;
+    if ($("localScreenPreview")) {
+      $("localScreenPreview").srcObject = null;
+      $("localScreenPreview").style.display = "none";
+    }
+    hideStage();
+    if (msg) toast(msg);
+  }
+
+  /* ---------- 받는 쪽 ---------- */
+  // 같은 신호를 두 군데(내 타이머, 메인 앱 패치)서 봐도 한 번만 알리도록 id 로 중복 방지
+  function handleIncomingScreen(c) {
+    if (!c || !c.offer || !offerLooksLikeScreen(c.offer)) return;
+    if (c.id === window.__ms_seen_screen) return;
+    window.__ms_seen_screen = c.id;
+    if (busy()) return;
+    showIncoming(c);
+  }
+
+  function hookInbox() {
+    if (inboxHooked) return;
+    inboxHooked = true;
+    setInterval(async () => {
+      if (screenCallId || starting || gVoiceBusy()) return;
+      try {
+        const c = (await api("/api/calls/inbox")).call;
+        if (incoming) {
+          // 알림이 떠 있는 동안 상대가 취소했으면 같이 닫기
+          if (!c || c.id !== incoming.id || c.status !== "ringing") {
+            hideIncoming();
+            toast("상대가 화면 공유를 취소했어.");
+          }
+          return;
+        }
+        handleIncomingScreen(c);
+      } catch (_) {}
+    }, 2000);
+  }
+
+  /**
+   * 메인 앱의 checkCallInbox 는 모든 수신 신호를 "음성 통화"로 취급해서
+   * 화면공유 신호에도 "음성 통화야. 받을까?" 를 띄웠음.
+   * 화면공유 신호면 내가 처리하고 메인 앱 쪽은 건너뛰게 감싼다.
+   * (함수 선언은 window 속성이라 덮어쓰면 메인 앱의 setInterval 이 바로 이걸 호출함)
+   */
+  function patchMainInbox() {
+    if (inboxPatched) return true;
+    let orig;
+    try { orig = checkCallInbox; } catch (_) { return false; }
+    if (typeof orig !== "function") return false;
+    inboxPatched = true;
+    window.checkCallInbox = async function () {
+      if (!gVoiceBusy()) {
+        try {
+          const c = (await api("/api/calls/inbox")).call;
+          if (c && c.offer && offerLooksLikeScreen(c.offer)) {
+            handleIncomingScreen(c);
+            return;
+          }
+        } catch (_) {}
+      }
+      return orig.apply(this, arguments);
+    };
+    return true;
+  }
+
+  // 메인 앱 스크립트가 늦게 로드돼도 패치가 꼭 걸리게 될 때까지 재시도
+  function ensurePatch() {
+    if (patchMainInbox()) return;
+    let tries = 0;
+    const t = setInterval(() => {
+      tries++;
+      if (patchMainInbox() || tries > 120) clearInterval(t);
+    }, 500);
+  }
+
+  function hookPageHide() {
+    if (pagehideHooked) return;
+    pagehideHooked = true;
+    window.addEventListener("pagehide", () => {
+      if (screenCallId) endNow(screenCallId);
+      for (const s of groupSessions) endNow(s.callId);
+    });
+  }
+
+  function boot() {
+    ensureUi();
+    hookInbox();
+    ensurePatch();
+    hookPageHide();
+    window.MySocialScreen = {
+      startScreenCall1to1,
+      startGroupStream,
+      openFriendPicker,
+      hangupScreen,
+      MAX_GROUP,
+    };
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
+  }
+  setTimeout(boot, 1500);
+  setTimeout(boot, 4000);
+  setTimeout(boot, 8000);
 })();
