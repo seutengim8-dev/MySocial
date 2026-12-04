@@ -94,7 +94,7 @@
     if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "서버에 연결하지 못했어. 인터넷을 확인해 줘.";
     // WebRTC 연결 실패만 (넓은 "connection" 단어는 쓰지 않음)
     if (/ICE failed|iceConnectionState|DTLS|failed to set remote description|PeerConnection/i.test(m)) {
-      return "연결 실패했어. 서로 다른 네트워크면 TURN이 필요해. 같은 Wi-Fi에서 다시 해보거나 TURN 설정을 확인해줘.";
+      return connectionFailureMessage();
     }
     if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) {
       return "카메라/화면 권한이 필요해. 허용 후 다시 시도해줘.";
@@ -601,9 +601,9 @@
 
   function connectionFailureMessage() {
     if (screenTurnConfigured) {
-      return "연결에 실패했어. 설정된 TURN 서버의 주소, 포트(UDP/TCP/TLS), 인증정보와 가동 상태를 확인해줘.";
+      return "TURN 서버로 다른 Wi-Fi·모바일 데이터·유선 인터넷 간 연결을 지원해. 연결이 계속 실패하면 TURN 서버 주소, 포트(UDP/TCP/TLS), 인증정보와 가동 상태를 확인해줘.";
     }
-    return "앱에 TURN 서버가 설정되지 않았어. 같은 Wi-Fi에서 다시 시도하거나 운영자에게 TURN_URLS와 TURN_SECRET(또는 TURN_USERNAME/TURN_CREDENTIAL) 설정을 요청해줘.";
+    return "다른 Wi-Fi·모바일 데이터·유선 인터넷 간 연결을 지원하려면 TURN 서버가 필요해. 운영자에게 TURN_URLS와 TURN_SECRET(또는 TURN_USERNAME/TURN_CREDENTIAL)을 배포 환경에 설정해 달라고 해줘.";
   }
 
   async function rtcConfig() {
