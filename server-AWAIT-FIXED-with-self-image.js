@@ -146,7 +146,25 @@ function destroyMedia(url){
 const mediaInUse=(url,except)=>db.messages.some(x=>x!==except&&x.file&&x.file.url===url)||db.reels.some(r=>r.url===url);
 // 삭제된 메시지는 첨부파일/반응을 내려주지 않는다. (예전에 삭제된 데이터도 가려진다)
 const publicMessage=m=>m.deleted_at?{...m,file:null,reactions:[]}:m;
-function auth(q,s,n){q.user=db.users.find(u=>u.id===q.session.uid);if(!q.user)return s.status(401).json({error:"로그인이 필요해."});if(q.user.suspended)return s.status(403).json({error:"이용이 정지된 계정이야."});const allowlisted=adminEmails.has(q.user.email)&&q.user.email_verified===true,granted=!!q.user.admin_granted_by;const shouldAdmin=allowlisted||granted;if((q.user.role==="admin")!==shouldAdmin){q.user.role=shouldAdmin?"admin":"user";save("users")}n()}
+async function auth(q,s,run){
+  q.user=db.users.find(u=>u.id===q.session.uid);
+  if(!q.user)return s.status(401).json({error:"로그인이 필요해."});
+  if(q.user.suspended)return s.status(403).json({error:"이용이 정지된 계정이야."});
+  const allowlisted=adminEmails.has(q.user.email)&&q.user.email_verified===true;
+  const granted=!!q.user.admin_granted_by;
+  const shouldAdmin=allowlisted||granted;
+  try{
+    if((q.user.role==="admin")!==shouldAdmin){
+      const previousRole=q.user.role;
+      q.user.role=shouldAdmin?"admin":"user";
+      try{await save("users")}catch(e){q.user.role=previousRole;throw e}
+    }
+    return await run();
+  }catch(e){
+    console.error("인증된 요청 처리 실패:",e);
+    if(!s.headersSent)return s.status(500).json({error:"요청을 처리하지 못했어."});
+  }
+}
 const adminOnly=(q,s,fn)=>auth(q,s,async()=>q.user.role==="admin"?fn():s.status(403).json({error:"운영자만 쓸 수 있어."}));
 app.get("/api/health",(q,s)=>s.json({ok:true,storage:pool?"postgresql":"local-json",media:cloudinaryEnabled?"cloudinary":"local-disk"}));
 const otpSendAt=new Map();
@@ -265,7 +283,25 @@ app.get("/api/conversations",(q,s)=>auth(q,s,async()=>{const me=q.user.id,map=ne
 app.post("/api/messages",msgLimiter,(q,s)=>auth(q,s,async()=>{let to=clean(q.body.to,100),content=clean(q.body.content);if(!db.users.some(u=>u.id===to))return s.status(404).json({error:"사용자를 찾을 수 없어."});if(blockedEither(q.user.id,to))return s.status(403).json({error:"메시지를 보낼 수 없어."});if(!content&&!q.body.file)return s.status(400).json({error:"메시지를 입력해 줘."});let file=q.body.file&&typeof q.body.file==="object"&&typeof q.body.file.url==="string"&&isOwnMediaUrl(q.body.file.url)?{url:q.body.file.url.slice(0,300),name:clean(q.body.file.name,180)}:null;let m={id:id(),from:q.user.id,to,content,file,reactions:[],created_at:now(),read_at:null};db.messages.push(m);await save("messages");sendPush(to,{kind:"message",title:(q.user.display_name||"새 메시지"),body:clean(content,180)||"사진 또는 파일이 도착했어.",url:"/",tag:"message-"+m.id,requireInteraction:false,sender:q.user.display_name||"MySocial 친구"});s.status(201).json({message:m})}));
 app.patch("/api/messages/:mid",(q,s)=>auth(q,s,async()=>{let m=db.messages.find(x=>x.id===q.params.mid&&x.from===q.user.id);if(!m)return s.status(404).json({error:"메시지를 찾을 수 없어."});if(m.deleted_at)return s.status(400).json({error:"삭제된 메시지는 수정할 수 없어."});let content=clean(q.body.content);if(!content)return s.status(400).json({error:"메시지를 입력해 줘."});if(Date.now()-new Date(m.created_at).getTime()>15*60*1000)return s.status(403).json({error:"메시지는 전송 후 15분까지만 수정할 수 있어."});m.content=content;m.edited_at=now();await save("messages");s.json({message:m})}));
 app.delete("/api/messages/:mid",(q,s)=>auth(q,s,async()=>{let m=db.messages.find(x=>x.id===q.params.mid&&x.from===q.user.id);if(!m)return s.status(404).json({error:"메시지가 없어."});if(m.deleted_at)return s.json({ok:true});const fileUrl=m.file&&m.file.url;m.file=null;m.reactions=[];m.deleted_at=now();m.content="삭제된 메시지입니다";await save("messages");if(fileUrl&&!mediaInUse(fileUrl,m))destroyMedia(fileUrl);s.json({ok:true})}));
-app.post("/api/messages/:mid/react",(q,s)=>auth(q,s,async()=>{let col="messages",m=db.messages.find(x=>x.id===q.params.mid&&(x.from===q.user.id||x.to===q.user.id));if(!m){col="groupMessages";m=db.groupMessages.find(x=>x.id===q.params.mid&&db.groups.some(g=>g.id===x.group&&g.members.includes(q.user.id)))}if(!m)return s.status(404).json({error:"메시지가 없어."});let e=cleanEmoji(q.body.emoji);if(!e)return s.status(400).json({error:"이모지만 보낼 수 있어."});m.reactions=m.reactions||[];let i=m.reactions.findIndex(x=>x.user===q.user.id&&x.emoji===e);if(i>=0)m.reactions.splice(i,1);else{if(m.reactions.length>=100||m.reactions.filter(x=>x.user===q.user.id).length>=5)return s.status(400).json({error:"반응을 너무 많이 달았어."});m.reactions.push({user:q.user.id,emoji:e});}save(col);s.json({reactions:m.reactions})}));
+app.post("/api/messages/:mid/react",(q,s)=>auth(q,s,async()=>{
+  let col="messages",m=db.messages.find(x=>x.id===q.params.mid&&(x.from===q.user.id||x.to===q.user.id));
+  if(!m){
+    col="groupMessages";
+    m=db.groupMessages.find(x=>x.id===q.params.mid&&db.groups.some(g=>g.id===x.group&&g.members.includes(q.user.id)));
+  }
+  if(!m)return s.status(404).json({error:"메시지가 없어."});
+  let e=cleanEmoji(q.body.emoji);
+  if(!e)return s.status(400).json({error:"이모지만 보낼 수 있어."});
+  m.reactions=m.reactions||[];
+  let i=m.reactions.findIndex(x=>x.user===q.user.id&&x.emoji===e);
+  if(i>=0)m.reactions.splice(i,1);
+  else{
+    if(m.reactions.length>=100||m.reactions.filter(x=>x.user===q.user.id).length>=5)return s.status(400).json({error:"반응을 너무 많이 달았어."});
+    m.reactions.push({user:q.user.id,emoji:e});
+  }
+  await save(col);
+  s.json({reactions:m.reactions});
+}));
 app.get("/api/friends",(q,s)=>auth(q,s,async()=>{
   const friendships=db.friends.filter(f=>f.from===q.user.id||f.to===q.user.id);
   const ids=new Set(friendships.map(f=>f.from===q.user.id?f.to:f.from));

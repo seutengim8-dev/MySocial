@@ -1,4 +1,5 @@
 const $=id=>document.getElementById(id);let me=null,users=[],searchResults=[],searchSeq=0,active=null,groups=[],activeGroup=null,poll,rtc=null,callId=null,callRole=null,remoteIceSeen=0,muted=false,seenIncoming=null;
+let pollBusy=false,lastPaintKey=null,conversationSnapshot=[];
 async function api(url,opt={}){let r=await fetch(url,{...opt,headers:{"Content-Type":"application/json",...(opt.headers||{})}}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"요청 실패");return d}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function toast(t){$("toasts").textContent=t;$("toasts").className="toast";setTimeout(()=>$("toasts").className="",2500)}
@@ -26,8 +27,23 @@ async function registerNativePush(){
   if(permission.receive==='granted')await plugin.register();
  }catch(e){console.warn('Native push 초기화 실패:',e.message)}
 }
-function enter(){ if("serviceWorker"in navigator){navigator.serviceWorker.register("/sw.js").then(()=>syncExistingPush()).catch(()=>{});} registerNativePush(); $("authView").classList.add("hidden");$("appView").classList.remove("hidden");$("topName").textContent=me.display_name;$("meName").textContent=me.display_name;$("adminBtn").classList.toggle("hidden",me.role!=="admin");refresh();clearInterval(poll);poll=setInterval(()=>{refresh(false);if(active)loadDM();else if(activeGroup)chooseGroup(activeGroup);else if($("chatTitle").textContent==="나와의 채팅")loadSelfNotes();heartbeat();checkCallInbox();syncCall();refreshPresence()},2500)}
-async function refresh(){try{let g=await api("/api/groups");groups=g.groups;renderUsers();renderGroups();renderRecent()}catch{}}
+function enter(){ if("serviceWorker"in navigator){navigator.serviceWorker.register("/sw.js").then(()=>syncExistingPush()).catch(()=>{});} registerNativePush(); $("authView").classList.add("hidden");$("appView").classList.remove("hidden");$("topName").textContent=me.display_name;$("meName").textContent=me.display_name;$("adminBtn").classList.toggle("hidden",me.role!=="admin");syncApp();clearInterval(poll);poll=setInterval(syncApp,2500)}
+async function syncApp(){
+ if(pollBusy)return;
+ pollBusy=true;
+ const runTask=async(label,task)=>{try{await task()}catch(e){console.warn(label,e.message)}};
+ const loadActiveChat=()=>active?loadDM(true):activeGroup?loadGroupMessages(true):$("chatTitle").textContent==="나와의 채팅"?loadSelfNotes(true):Promise.resolve();
+ try{
+  await Promise.all([
+   runTask("목록 갱신 실패:",refresh),
+   runTask("대화 갱신 실패:",loadActiveChat),
+   runTask("상태 갱신 실패:",heartbeat),
+   runTask("통화 알림 갱신 실패:",checkCallInbox),
+   runTask("통화 상태 갱신 실패:",syncCall)
+  ]);
+ }finally{pollBusy=false}
+}
+async function refresh(){try{let g=await api("/api/groups");groups=g.groups;renderUsers();renderGroups();await renderRecent()}catch{}}
 async function login(){$("signupExtra").classList.add("hidden");try{const d=await api("/api/login",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value})});if(d.user){me=d.user;enter();return}if(d.requiresEmailVerification){$("otpBox").classList.remove("hidden");$("authMsg").textContent=d.message||"인증번호를 보냈어.";$("otpCode").value="";$("otpCode").focus()}}catch(e){$("authMsg").textContent=e.message}}
 $("signIn").onclick=login;
 $("signUp").onclick=async()=>{
@@ -58,15 +74,26 @@ $("backBtn").onclick=()=>{active=null;activeGroup=null;$("chatTitle").textConten
 function renderGroups(){$("groupList").innerHTML=groups.map(g=>`<div class="userrow" data-g="${g.id}">👥 ${esc(g.name)}</div>`).join("")||'<p class="sub">그룹이 없어.</p>';document.querySelectorAll("[data-g]").forEach(x=>x.onclick=()=>chooseGroup(groups.find(g=>g.id===x.dataset.g)))}
 async function renderRecent(){
  let out=[];
- try{const d=await api("/api/conversations");out=d.conversations.filter(c=>c.person&&c.last).map(c=>({u:c.person,m:c.last}));users=[...new Map([...users,...out.map(x=>x.u)].map(u=>[u.id,u])).values()]}catch{}
+ try{const d=await api("/api/conversations");conversationSnapshot=d.conversations;out=conversationSnapshot.filter(c=>c.person&&c.last).map(c=>({u:c.person,m:c.last}));users=[...new Map([...users,...out.map(x=>x.u)].map(u=>[u.id,u])).values()]}catch{}
  $("conversationList").innerHTML=out.sort((a,b)=>b.m.created_at.localeCompare(a.m.created_at)).map(x=>'<div class="userrow" data-r="'+x.u.id+'"><div class="avatar">'+esc(x.u.display_name[0])+'</div><div class="meta"><strong>'+esc(x.u.display_name)+'</strong><small class="preview">'+esc(x.m.content)+'</small></div></div>').join("")||"대화가 아직 없어.";
  document.querySelectorAll("[data-r]").forEach(x=>x.onclick=()=>choose(out.find(v=>v.u.id===x.dataset.r)?.u));
 }
 async function choose(u){if(!u)return;openChat();active=u;activeGroup=null;$("chatTitle").textContent=u.display_name;$("chatSub").textContent=u.role==="admin"?"운영자":"메시지";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.remove("hidden"));$("messageInput").disabled=$("sendBtn").disabled=$("attachBtn").disabled=false;await loadDM()}
-async function chooseGroup(g){if(!g)return;openChat();activeGroup=g;active=null;$("chatTitle").textContent="👥 "+g.name;$("chatSub").textContent=g.members.length+"명";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.add("hidden"));$("attachBtn").disabled=true;$("messageInput").disabled=$("sendBtn").disabled=false;let d=await api(`/api/groups/${g.id}/messages`);paint(d.messages,true)}
-async function loadDM(){if(!active)return;paint((await api("/api/messages/"+active.id)).messages)}
+async function chooseGroup(g){if(!g)return;openChat();activeGroup=g;active=null;$("chatTitle").textContent="👥 "+g.name;$("chatSub").textContent=g.members.length+"명";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.add("hidden"));$("attachBtn").disabled=true;$("messageInput").disabled=$("sendBtn").disabled=false;await loadGroupMessages()}
+async function loadGroupMessages(preserveScroll=false){const group=activeGroup;if(!group)return;const d=await api(`/api/groups/${group.id}/messages`);if(activeGroup?.id!==group.id)return;paint(d.messages,true,preserveScroll)}
+async function loadDM(preserveScroll=false){const user=active;if(!user)return;const read=document.visibilityState==="visible"?"?read=1":"";const d=await api("/api/messages/"+user.id+read);if(active?.id!==user.id)return;paint(d.messages,false,preserveScroll)}
 function mediaHtml(file){if(!file||!file.url)return "";const u=esc(file.url),n=esc(file.name||"파일");const isImg=/\.(jpg|jpeg|png|gif|webp|heic|avif)(\?|$)/i.test(file.url)||/\.(jpg|jpeg|png|gif|webp|heic|avif)$/i.test(file.name||"");return isImg?`<br><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="${n}" style="max-width:min(220px,70vw);max-height:220px;border-radius:12px;margin-top:6px;display:block;object-fit:cover"></a>`:`<br><a href="${u}" target="_blank" rel="noopener">📎 ${n}</a>`;}
-function paint(rows,group=false){$("messages").innerHTML=rows.map(m=>`<div class="bubble ${(group?m.sender:m.from)===me.id?"mine":""}" data-mid="${m.id}">${m.deleted_at?"삭제된 메시지입니다":esc(m.content)}${m.file?mediaHtml(m.file):""}<time>${new Date(m.created_at).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"})}</time><div>${(m.reactions||[]).map(r=>`<button class="ghost mini" data-react="${m.id}" data-e="${r.emoji}">${r.emoji}</button>`).join("")}<button class="ghost mini" data-add="${m.id}">＋</button>${m.from===me.id?`<button class="ghost mini" data-edit="${m.id}">수정</button><button class="ghost mini" data-del="${m.id}">🗑️</button>`:""}</div></div>`).join("")||'<div class="empty">아직 메시지가 없어. 첫 메시지를 보내 봐!</div>';$("messages").scrollTop=$("messages").scrollHeight;document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{let e=prompt("반응 이모지","❤️");if(e)api(`/api/messages/${b.dataset.add}/react`,{method:"POST",body:JSON.stringify({emoji:e})}).then(loadDM)});document.querySelectorAll("[data-react]").forEach(b=>b.onclick=()=>api(`/api/messages/${b.dataset.react}/react`,{method:"POST",body:JSON.stringify({emoji:b.dataset.e})}).then(loadDM));document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>confirm("삭제할까?")&&api("/api/messages/"+b.dataset.del,{method:"DELETE"}).then(loadDM));document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=async()=>{let current=rows.find(m=>m.id===b.dataset.edit),content=prompt("메시지 수정",current?.content||"");if(content===null||!content.trim())return;try{await api("/api/messages/"+b.dataset.edit,{method:"PATCH",body:JSON.stringify({content})});loadDM()}catch(e){toast(e.message)}})}
+function paint(rows,group=false,preserveScroll=false){
+ const messageList=$("messages"),key=group?"group:"+activeGroup?.id:"user:"+active?.id;
+ const sameContext=key===lastPaintKey,wasAtBottom=messageList.scrollHeight-messageList.scrollTop-messageList.clientHeight<=48,oldScrollTop=messageList.scrollTop;
+ messageList.innerHTML=rows.map(m=>`<div class="bubble ${(group?m.sender:m.from)===me.id?"mine":""}" data-mid="${m.id}">${m.deleted_at?"삭제된 메시지입니다":esc(m.content)}${m.file?mediaHtml(m.file):""}<time>${new Date(m.created_at).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"})}</time><div>${(m.reactions||[]).map(r=>`<button class="ghost mini" data-react="${m.id}" data-e="${r.emoji}">${r.emoji}</button>`).join("")}<button class="ghost mini" data-add="${m.id}">＋</button>${m.from===me.id?`<button class="ghost mini" data-edit="${m.id}">수정</button><button class="ghost mini" data-del="${m.id}">🗑️</button>`:""}</div></div>`).join("")||'<div class="empty">아직 메시지가 없어. 첫 메시지를 보내 봐!</div>';
+ if(!preserveScroll||!sameContext||wasAtBottom)messageList.scrollTop=messageList.scrollHeight;else messageList.scrollTop=oldScrollTop;
+ lastPaintKey=key;
+ document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{let e=prompt("반응 이모지","❤️");if(e)api(`/api/messages/${b.dataset.add}/react`,{method:"POST",body:JSON.stringify({emoji:e})}).then(loadDM)});
+ document.querySelectorAll("[data-react]").forEach(b=>b.onclick=()=>api(`/api/messages/${b.dataset.react}/react`,{method:"POST",body:JSON.stringify({emoji:b.dataset.e})}).then(loadDM));
+ document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>confirm("삭제할까?")&&api("/api/messages/"+b.dataset.del,{method:"DELETE"}).then(loadDM));
+ document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=async()=>{let current=rows.find(m=>m.id===b.dataset.edit),content=prompt("메시지 수정",current?.content||"");if(content===null||!content.trim())return;try{await api("/api/messages/"+b.dataset.edit,{method:"PATCH",body:JSON.stringify({content})});loadDM()}catch(e){toast(e.message)}});
+}
 $("composer").onsubmit=async e=>{e.preventDefault();let content=$("messageInput").value.trim();if(!content)return;if(activeGroup)await api(`/api/groups/${activeGroup.id}/messages`,{method:"POST",body:JSON.stringify({content})});else if(active)await api("/api/messages",{method:"POST",body:JSON.stringify({to:active.id,content})});else return;$("messageInput").value="";activeGroup?chooseGroup(activeGroup):loadDM()};
 $("friendBtn").onclick=async()=>{try{await api("/api/friends/"+active.id,{method:"POST"});toast("친구 요청을 보냈어.")}catch(e){toast(e.message)}};
 $("blockBtn").onclick=async()=>{if(active&&confirm("차단할까? 서로 메시지와 통화를 주고받을 수 없게 되고, 친구 관계도 끊겨. 차단 해제는 프로필 화면에서 할 수 있어.")){try{await api("/api/blocks/"+active.id,{method:"POST"});$("backBtn").click();refresh()}catch(e){toast(e.message)}}};
@@ -176,7 +203,14 @@ $("selfChatEntry").onclick=async()=>{
  $("messageInput").disabled=$("sendBtn").disabled=$("attachBtn").disabled=false;
  await loadSelfNotes();
 };
-async function loadSelfNotes(){let d=await api("/api/self-messages");$("messages").innerHTML=d.messages.map(m=>`<div class="bubble mine">${esc(m.content||"")}${m.file?mediaHtml(m.file):""}<time>${new Date(m.created_at).toLocaleString("ko-KR")}</time></div>`).join("")||'<div class="empty">나만 볼 수 있는 메모장이야. 생각을 기록해 봐!</div>';$("messages").scrollTop=$("messages").scrollHeight}
+async function loadSelfNotes(preserveScroll=false){
+ let d=await api("/api/self-messages");
+ if($("chatTitle").textContent!=="나와의 채팅")return;
+ const messageList=$("messages"),sameContext=lastPaintKey==="self",wasAtBottom=messageList.scrollHeight-messageList.scrollTop-messageList.clientHeight<=48,oldScrollTop=messageList.scrollTop;
+ messageList.innerHTML=d.messages.map(m=>`<div class="bubble mine">${esc(m.content||"")}${m.file?mediaHtml(m.file):""}<time>${new Date(m.created_at).toLocaleString("ko-KR")}</time></div>`).join("")||'<div class="empty">나만 볼 수 있는 메모장이야. 생각을 기록해 봐!</div>';
+ if(!preserveScroll||!sameContext||wasAtBottom)messageList.scrollTop=messageList.scrollHeight;else messageList.scrollTop=oldScrollTop;
+ lastPaintKey="self";
+}
 const originalSubmit=$("composer").onsubmit;
 $("composer").onsubmit=async e=>{
  if($("chatTitle").textContent==="나와의 채팅"){e.preventDefault();let content=$("messageInput").value.trim();if(!content)return;try{await api("/api/self-messages",{method:"POST",body:JSON.stringify({content})});$("messageInput").value="";await loadSelfNotes()}catch(err){toast(err.message)}return}
@@ -186,7 +220,12 @@ $("composer").onsubmit=async e=>{
 $("notifyBtn").onclick=$("railNotify").onclick=enablePush;
 async function checkMessageNotifications(){
  if(!me||!("Notification" in window)||Notification.permission!=="granted")return;
- for(const u of users){try{let rows=(await api("/api/messages/"+u.id)).messages;let latest=rows.filter(m=>m.to===me.id&&Date.now()-new Date(m.created_at).getTime()<20000).at(-1);if(latest&&!knownUnread.has(latest.id)){knownUnread.add(latest.id);if(!active||active.id!==u.id){playTone(520,.12);new Notification(u.display_name+"님의 새 메시지",{body:latest.content||"첨부 파일"})}}}catch{}}
+ for(const conversation of conversationSnapshot){
+  const u=conversation.person,latest=conversation.lastIncoming;
+  if(!u||!latest||latest.read_at||Date.now()-new Date(latest.created_at).getTime()>=20000||knownUnread.has(latest.id))continue;
+  knownUnread.add(latest.id);
+  if(!active||active.id!==u.id){playTone(520,.12);new Notification(u.display_name+"님의 새 메시지",{body:latest.content||"첨부 파일"})}
+ }
 }
 const priorRefresh=refresh;
 refresh=async(...args)=>{await priorRefresh(...args);await refreshPresence();await loadFriends();await checkMessageNotifications()};
