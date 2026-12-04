@@ -20,6 +20,7 @@
  * v4.2
  * - 모바일에서 화면공유 버튼 누르면 바로 "취소" 되던 문제: 모바일은 getDisplayMedia 건너뛰고 카메라로 직행
  * - 연결 실패(TURN/NAT) 완화: 공개 TURN(openrelay) + 추가 STUN 기본 포함, 서버 TURN 있으면 우선
+ * - 카메라 권한 거부 시 앱 안에서 설정 방법 안내 모달 + 다시 시도 버튼 표시
  */
 (function () {
   if (window.__msScreenLoaded) return;
@@ -94,7 +95,49 @@
     if (/ICE|connection|candidate|DTLS|failed to set remote/i.test(m)) {
       return "연결 실패했어. 네트워크/방화벽 문제일 수 있어. 같은 Wi-Fi에서 다시 해보거나 잠시 뒤에 재시도해줘.";
     }
+    if (/카메라 권한|NotAllowedError|Permission denied|permission/i.test(m) || (e && e.name === "NotAllowedError")) {
+      return "카메라 권한이 필요해. 아래에서 허용하는 방법을 확인해줘.";
+    }
     return m;
+  }
+
+  /* 카메라 권한 안내 모달 */
+  function showCameraPermissionHelp() {
+    let m = $("msCamPermModal");
+    if (m) {
+      m.classList.remove("hidden");
+      return;
+    }
+    m = document.createElement("div");
+    m.id = "msCamPermModal";
+    m.className = "modal";
+    m.innerHTML =
+      '<div class="panel modal-card stack" role="dialog" aria-modal="true" style="max-width:360px">' +
+      "<h2>📷 카메라 권한이 필요해</h2>" +
+      '<p class="sub">모바일에서 화면 공유는 카메라로 대체돼. 권한을 허용해야 해.</p>' +
+      '<ol style="margin:8px 0 12px 18px;line-height:1.6;font-size:14px">' +
+      "<li>주소창 왼쪽 <strong>자물쇠/정보</strong> 아이콘을 눌러</li>" +
+      "<li><strong>카메라</strong> → <strong>허용</strong> 으로 바꿔</li>" +
+      "<li>이 페이지를 새로고침한 뒤 다시 화면공유를 눌러줘</li>" +
+      "</ol>" +
+      '<p class="sub" style="font-size:13px">아이폰 Safari: 설정 → Safari → 카메라 → 허용<br>안드로이드 Chrome: 주소창 자물쇠 → 권한 → 카메라</p>' +
+      '<div class="actions" style="margin-top:12px">' +
+      '<button id="msCamPermRetry" type="button">다시 시도</button>' +
+      '<button id="msCamPermClose" class="ghost" type="button">닫기</button>' +
+      "</div></div>";
+    document.body.appendChild(m);
+    $("msCamPermClose").onclick = () => m.classList.add("hidden");
+    $("msCamPermRetry").onclick = () => {
+      m.classList.add("hidden");
+      // 다시 화면공유 시작 시도
+      try {
+        if ($("screenCallBtn")) $("screenCallBtn").click();
+        else startScreenCall1to1();
+      } catch (_) {}
+    };
+    m.addEventListener("click", (e) => {
+      if (e.target === m) m.classList.add("hidden");
+    });
   }
 
   /* ---------- 남은 통화 정리 ---------- */
@@ -539,7 +582,7 @@
           },
           audio: false,
         });
-      } catch (_) {
+      } catch (e1) {
         try {
           screen = await navigator.mediaDevices.getUserMedia({
             video: {
@@ -550,7 +593,11 @@
             audio: false,
           });
         } catch (e2) {
-          throw new Error("카메라 권한이 필요해. 설정에서 카메라 허용해줘.");
+          // 권한 거부 → 앱 안에서 안내 모달 띄움
+          showCameraPermissionHelp();
+          const err = new Error("카메라 권한이 필요해. 설정에서 카메라 허용해줘.");
+          err.name = "NotAllowedError";
+          throw err;
         }
       }
       if (mobile) {
@@ -749,8 +796,11 @@
       armRingTimeout();
     } catch (e) {
       console.error("[screen]", stage, e);
-      const cancelled = isCancel(e) && stage === "화면 선택";
+      const cancelled = isCancel(e) && stage === "화면 선택" && !isMobileLike();
       hangupScreen();
+      if (e && (e.name === "NotAllowedError" || /카메라 권한/i.test(e.message || ""))) {
+        showCameraPermissionHelp();
+      }
       toast(cancelled ? "화면 공유가 취소됐어." : stage + " 실패: " + friendlyError(e));
     } finally {
       starting = false;
@@ -848,8 +898,11 @@
       armRingTimeout();
     } catch (e) {
       console.error("[screen]", stage, e);
-      const cancelled = isCancel(e) && stage === "화면 선택";
+      const cancelled = isCancel(e) && stage === "화면 선택" && !isMobileLike();
       hangupScreen();
+      if (e && (e.name === "NotAllowedError" || /카메라 권한/i.test(e.message || ""))) {
+        showCameraPermissionHelp();
+      }
       toast(cancelled ? "화면 방송이 취소됐어." : stage + " 실패: " + friendlyError(e));
     } finally {
       starting = false;
