@@ -27,6 +27,26 @@ test("buildIceServers uses configured static TURN credentials and trims URLs", (
   }]);
 });
 
+test("buildIceServers adds TCP and TLS fallbacks for Metered relay ports", () => {
+  const servers = buildIceServers({
+    turnUrls: "turn:global.relay.metered.ca:80,turn:global.relay.metered.ca:443",
+    turnUsername: "configured-user",
+    turnCredential: "configured-credential",
+  });
+
+  assert.deepEqual(servers[2], {
+    urls: [
+      "turn:global.relay.metered.ca:80",
+      "turn:global.relay.metered.ca:443",
+      "turn:global.relay.metered.ca:80?transport=tcp",
+      "turn:global.relay.metered.ca:443?transport=tcp",
+      "turns:global.relay.metered.ca:443?transport=tcp",
+    ],
+    username: "configured-user",
+    credential: "configured-credential",
+  });
+});
+
 test("buildIceServers creates expiring credentials from the server-only TURN secret", () => {
   const now = 1_800_000_000_000;
   const secret = "test-only-secret";

@@ -24,6 +24,8 @@ TURN_SECRET=your-coturn-shared-secret
 
 `TURN_SECRET`은 coturn의 `use-auth-secret` 설정과 같은 서버 전용 shared secret이어야 합니다. 앱은 사용자별 임시 자격 증명을 만들어 TURN 서버에 전달하며, shared secret은 클라이언트로 보내지 않습니다. TURN 서버에는 외부에서 접근 가능한 주소와 TURN relay 포트 범위도 설정해야 합니다.
 
+Metered의 `global.relay.metered.ca`를 80/443 포트로 설정하면 앱이 해당 주소의 TCP 대체 경로와 443 TLS 경로도 함께 ICE 설정에 추가합니다. 방화벽이 UDP를 차단하는 네트워크에서도 이 경로를 시도할 수 있습니다.
+
 coturn의 임시 자격 증명을 사용할 수 없는 경우 정적 자격 증명도 지원합니다:
 
 ```env
