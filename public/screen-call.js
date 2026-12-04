@@ -20,7 +20,8 @@
  * v4.2
  * - 모바일에서 화면공유 버튼 누르면 바로 "취소" 되던 문제: 모바일은 getDisplayMedia 건너뛰고 카메라로 직행
  * - 연결 실패(TURN/NAT) 완화: 공개 TURN(openrelay) + 추가 STUN 기본 포함, 서버 TURN 있으면 우선
- * - 카메라 권한 거부 시 앱 안에서 설정 방법 안내 모달 + 다시 시도 버튼 표시
+ * - 카메라 권한: 큰 버튼 하나 누르면 브라우저 네이티브 권한 팝업이 바로 뜨게 (MZ 친화)
+ *   거부된 경우에만 설정 안내 표시
  */
 (function () {
   if (window.__msScreenLoaded) return;
@@ -101,43 +102,75 @@
     return m;
   }
 
-  /* 카메라 권한 안내 모달 */
-  function showCameraPermissionHelp() {
+  /* 카메라 권한 — MZ 친화적 UX
+   * 1) 먼저 큰 버튼 하나 있는 간단한 모달을 띄움
+   * 2) 그 버튼을 누르면 브라우저 네이티브 권한 팝업이 뜸 → 유저가 그냥 "허용"만 누르면 됨
+   * 3) 이미 거부된 상태면 설정 안내로 넘어감
+   */
+  function showCameraPermissionHelp(opts = {}) {
+    const { onGranted } = opts;
     let m = $("msCamPermModal");
-    if (m) {
-      m.classList.remove("hidden");
-      return;
-    }
+    if (m) m.remove();
+
     m = document.createElement("div");
     m.id = "msCamPermModal";
     m.className = "modal";
     m.innerHTML =
-      '<div class="panel modal-card stack" role="dialog" aria-modal="true" style="max-width:360px">' +
-      "<h2>📷 카메라 권한이 필요해</h2>" +
-      '<p class="sub">모바일에서 화면 공유는 카메라로 대체돼. 권한을 허용해야 해.</p>' +
-      '<ol style="margin:8px 0 12px 18px;line-height:1.6;font-size:14px">' +
-      "<li>주소창 왼쪽 <strong>자물쇠/정보</strong> 아이콘을 눌러</li>" +
-      "<li><strong>카메라</strong> → <strong>허용</strong> 으로 바꿔</li>" +
-      "<li>이 페이지를 새로고침한 뒤 다시 화면공유를 눌러줘</li>" +
-      "</ol>" +
-      '<p class="sub" style="font-size:13px">아이폰 Safari: 설정 → Safari → 카메라 → 허용<br>안드로이드 Chrome: 주소창 자물쇠 → 권한 → 카메라</p>' +
-      '<div class="actions" style="margin-top:12px">' +
-      '<button id="msCamPermRetry" type="button">다시 시도</button>' +
-      '<button id="msCamPermClose" class="ghost" type="button">닫기</button>' +
-      "</div></div>";
+      '<div class="panel modal-card stack" role="dialog" aria-modal="true" style="max-width:340px;text-align:center">' +
+      '<div style="font-size:42px;line-height:1;margin-bottom:8px">📷</div>' +
+      "<h2 style=\"margin:0 0 6px\">카메라 권한이 필요해</h2>" +
+      '<p class="sub" style="margin:0 0 16px">화면 공유하려면 카메라 허용이 필요해.<br>아래 버튼 누르고 <strong>허용</strong>만 누르면 돼!</p>' +
+      '<button id="msCamPermAllow" type="button" style="width:100%;padding:14px 16px;font-size:16px;font-weight:600">카메라 허용하고 시작</button>' +
+      '<button id="msCamPermClose" class="ghost" type="button" style="width:100%;margin-top:8px">나중에</button>' +
+      '<p id="msCamPermHint" class="sub" style="display:none;margin-top:14px;font-size:13px;text-align:left;line-height:1.5"></p>' +
+      "</div>";
     document.body.appendChild(m);
-    $("msCamPermClose").onclick = () => m.classList.add("hidden");
-    $("msCamPermRetry").onclick = () => {
-      m.classList.add("hidden");
-      // 다시 화면공유 시작 시도
-      try {
-        if ($("screenCallBtn")) $("screenCallBtn").click();
-        else startScreenCall1to1();
-      } catch (_) {}
-    };
+
+    const close = () => m.classList.add("hidden");
+    $("msCamPermClose").onclick = close;
     m.addEventListener("click", (e) => {
-      if (e.target === m) m.classList.add("hidden");
+      if (e.target === m) close();
     });
+
+    $("msCamPermAllow").onclick = async () => {
+      const btn = $("msCamPermAllow");
+      const hint = $("msCamPermHint");
+      btn.disabled = true;
+      btn.textContent = "권한 요청 중...";
+      try {
+        // 이 호출이 브라우저 네이티브 권한 팝업을 띄움
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false,
+        });
+        // 권한 받았으면 트랙 바로 끄고 (실제 시작은 다시 호출)
+        stream.getTracks().forEach((t) => t.stop());
+        close();
+        toast("카메라 허용됐어! 다시 화면공유를 눌러줘.");
+        if (typeof onGranted === "function") onGranted();
+        else {
+          // 자동으로 다시 시작 시도
+          setTimeout(() => {
+            try {
+              if ($("screenCallBtn")) $("screenCallBtn").click();
+              else startScreenCall1to1();
+            } catch (_) {}
+          }, 400);
+        }
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = "다시 권한 요청하기";
+        // 이미 거부된 상태 → 설정 안내 보여줌
+        hint.style.display = "block";
+        hint.innerHTML =
+          "권한이 막혀 있어. 직접 허용해줘야 해:<br><br>" +
+          "• <strong>주소창 왼쪽 자물쇠</strong> 누르기<br>" +
+          "• 카메라 → <strong>허용</strong>으로 바꾸기<br>" +
+          "• 이 페이지 새로고침 후 다시 시도<br><br>" +
+          "<span style='opacity:.8'>아이폰: 설정 → Safari → 카메라<br>안드로이드: 주소창 자물쇠 → 권한</span>";
+        toast("카메라 권한이 거부됐어. 아래 안내를 따라줘.");
+      }
+    };
   }
 
   /* ---------- 남은 통화 정리 ---------- */
