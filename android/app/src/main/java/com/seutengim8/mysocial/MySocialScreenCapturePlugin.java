@@ -1,0 +1,86 @@
+package com.seutengim8.mysocial;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.media.projection.MediaProjectionManager;
+import android.util.Base64;
+
+import androidx.activity.result.ActivityResult;
+import androidx.core.content.ContextCompat;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+@CapacitorPlugin(name = "MySocialScreenCapture")
+public class MySocialScreenCapturePlugin extends Plugin {
+    private volatile boolean captureStarted;
+
+    @PluginMethod
+    public void start(PluginCall call) {
+        if (captureStarted) {
+            call.resolve();
+            return;
+        }
+
+        MediaProjectionManager manager = (MediaProjectionManager) getContext()
+                .getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+        if (manager == null) {
+            call.reject("이 기기에서 화면 캡처 서비스를 사용할 수 없어.");
+            return;
+        }
+
+        startActivityForResult(call, manager.createScreenCaptureIntent(), "screenCaptureResult");
+    }
+
+    @ActivityCallback
+    private void screenCaptureResult(PluginCall call, ActivityResult result) {
+        Intent data = result.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || data == null) {
+            call.reject("화면 공유가 취소됐어.");
+            return;
+        }
+
+        ScreenCaptureEvents.onFrame = (bytes, width, height) -> {
+            JSObject payload = new JSObject();
+            payload.put("data", Base64.encodeToString(bytes, Base64.NO_WRAP));
+            payload.put("width", width);
+            payload.put("height", height);
+            notifyListeners("frame", payload);
+        };
+        ScreenCaptureEvents.onEnded = () -> {
+            captureStarted = false;
+            notifyListeners("ended", new JSObject());
+        };
+        ScreenCaptureEvents.onError = message -> {
+            captureStarted = false;
+            JSObject payload = new JSObject();
+            payload.put("message", message);
+            notifyListeners("captureError", payload);
+        };
+
+        Intent serviceIntent = new Intent(getContext(), MySocialScreenCaptureService.class)
+                .putExtra(MySocialScreenCaptureService.EXTRA_RESULT_CODE, result.getResultCode())
+                .putExtra(MySocialScreenCaptureService.EXTRA_RESULT_DATA, data);
+        try {
+            ContextCompat.startForegroundService(getContext(), serviceIntent);
+            captureStarted = true;
+            call.resolve();
+        } catch (RuntimeException error) {
+            ScreenCaptureEvents.clear();
+            call.reject("화면 캡처 서비스를 시작하지 못했어.", null, error);
+        }
+    }
+
+    @PluginMethod
+    public void stop(PluginCall call) {
+        ScreenCaptureEvents.clear();
+        getContext().stopService(new Intent(getContext(), MySocialScreenCaptureService.class));
+        captureStarted = false;
+        call.resolve();
+    }
+}

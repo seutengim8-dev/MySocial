@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <application>
         <service
             android:name="com.seutengim.mysocial.MySocialMessagingService"
@@ -18,5 +19,9 @@
             android:exported="true">
             <intent-filter><action android:name="android.telecom.ConnectionService" /></intent-filter>
         </service>
+        <service
+            android:name="com.seutengim8.mysocial.MySocialScreenCaptureService"
+            android:foregroundServiceType="mediaProjection"
+            android:exported="false" />
     </application>
 </manifest>

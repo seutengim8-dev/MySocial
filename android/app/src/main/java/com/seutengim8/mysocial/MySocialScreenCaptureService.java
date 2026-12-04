@@ -1,0 +1,306 @@
+package com.seutengim8.mysocial;
+
+import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.SystemClock;
+import android.util.DisplayMetrics;
+import android.util.Log;
+import android.view.WindowManager;
+
+import androidx.core.app.NotificationCompat;
+
+import java.io.ByteArrayOutputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+final class ScreenCaptureEvents {
+    interface FrameListener {
+        void onFrame(byte[] frame, int width, int height);
+    }
+
+    interface MessageListener {
+        void onMessage(String message);
+    }
+
+    static volatile FrameListener onFrame;
+    static volatile Runnable onEnded;
+    static volatile MessageListener onError;
+
+    private ScreenCaptureEvents() {}
+
+    static void clear() {
+        onFrame = null;
+        onEnded = null;
+        onError = null;
+    }
+}
+
+public class MySocialScreenCaptureService extends Service {
+    public static final String EXTRA_RESULT_CODE = "screen_result_code";
+    public static final String EXTRA_RESULT_DATA = "screen_result_data";
+
+    private static final String CHANNEL_ID = "mysocial_screen_capture";
+    private static final int NOTIFICATION_ID = 4217;
+    private static final int MAX_EDGE = 720;
+    private static final long FRAME_INTERVAL_MS = 125L;
+
+    private MediaProjection projection;
+    private VirtualDisplay virtualDisplay;
+    private ImageReader imageReader;
+    private HandlerThread imageThread;
+    private Handler imageHandler;
+    private ExecutorService encoder;
+    private long lastFrameAt;
+    private boolean stopping;
+
+    private final MediaProjection.Callback projectionCallback = new MediaProjection.Callback() {
+        @Override
+        public void onStop() {
+            stopCapture(false, true);
+            stopSelf();
+        }
+    };
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) {
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+
+        try {
+            startAsForegroundService();
+            int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED);
+            Intent data = getProjectionData(intent);
+            if (resultCode != Activity.RESULT_OK || data == null) {
+                throw new IllegalStateException("화면 공유 권한 응답이 없어.");
+            }
+            startCapture(resultCode, data);
+        } catch (Exception error) {
+            Log.e("MySocialScreenCapture", "Unable to start projection", error);
+            ScreenCaptureEvents.MessageListener listener = ScreenCaptureEvents.onError;
+            if (listener != null) {
+                listener.onMessage(error.getMessage() == null
+                        ? "화면 캡처를 시작하지 못했어."
+                        : error.getMessage());
+            }
+            stopCapture(true, false);
+            stopSelf(startId);
+        }
+        return START_NOT_STICKY;
+    }
+
+    private Intent getProjectionData(Intent intent) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent.class);
+        }
+        return intent.getParcelableExtra(EXTRA_RESULT_DATA);
+    }
+
+    private void startAsForegroundService() {
+        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(new NotificationChannel(
+                    CHANNEL_ID,
+                    "화면 공유",
+                    NotificationManager.IMPORTANCE_LOW));
+        }
+        Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setContentTitle("MySocial 화면 공유 중")
+                .setContentText("화면 공유를 중지하려면 MySocial로 돌아와 종료해줘.")
+                .setOngoing(true)
+                .build();
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+        } else {
+            startForeground(NOTIFICATION_ID, notification);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void startCapture(int resultCode, Intent data) {
+        MediaProjectionManager manager = (MediaProjectionManager) getSystemService(
+                Context.MEDIA_PROJECTION_SERVICE);
+        projection = manager.getMediaProjection(resultCode, data);
+        if (projection == null) {
+            throw new IllegalStateException("화면 공유 권한을 받지 못했어.");
+        }
+
+        DisplayMetrics metrics = new DisplayMetrics();
+        WindowManager windowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+        windowManager.getDefaultDisplay().getRealMetrics(metrics);
+
+        float scale = Math.min(1f, (float) MAX_EDGE / Math.max(metrics.widthPixels, metrics.heightPixels));
+        int width = Math.max(2, ((int) (metrics.widthPixels * scale)) & ~1);
+        int height = Math.max(2, ((int) (metrics.heightPixels * scale)) & ~1);
+
+        imageThread = new HandlerThread("MySocialScreenCapture");
+        imageThread.start();
+        imageHandler = new Handler(imageThread.getLooper());
+        encoder = Executors.newSingleThreadExecutor();
+        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
+        imageReader.setOnImageAvailableListener(this::onImageAvailable, imageHandler);
+
+        projection.registerCallback(projectionCallback, imageHandler);
+        virtualDisplay = projection.createVirtualDisplay(
+                "MySocialScreenCapture",
+                width,
+                height,
+                metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                imageReader.getSurface(),
+                null,
+                imageHandler);
+        if (virtualDisplay == null) {
+            throw new IllegalStateException("화면 캡처 디스플레이를 만들지 못했어.");
+        }
+    }
+
+    private void onImageAvailable(ImageReader source) {
+        Image image = source.acquireLatestImage();
+        if (image == null) {
+            return;
+        }
+
+        Bitmap bitmap;
+        try {
+            bitmap = imageToBitmap(image);
+        } catch (RuntimeException error) {
+            Log.w("MySocialScreenCapture", "Could not read projected frame", error);
+            return;
+        } finally {
+            image.close();
+        }
+
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastFrameAt < FRAME_INTERVAL_MS) {
+            bitmap.recycle();
+            return;
+        }
+        lastFrameAt = now;
+
+        ExecutorService frameEncoder = encoder;
+        if (frameEncoder == null) {
+            bitmap.recycle();
+            return;
+        }
+        try {
+            frameEncoder.execute(() -> {
+                try {
+                    ByteArrayOutputStream output = new ByteArrayOutputStream();
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 48, output);
+                    ScreenCaptureEvents.FrameListener listener = ScreenCaptureEvents.onFrame;
+                    if (listener != null) {
+                        listener.onFrame(output.toByteArray(), bitmap.getWidth(), bitmap.getHeight());
+                    }
+                } catch (RuntimeException error) {
+                    Log.w("MySocialScreenCapture", "Could not encode projected frame", error);
+                } finally {
+                    bitmap.recycle();
+                }
+            });
+        } catch (RuntimeException error) {
+            bitmap.recycle();
+            Log.w("MySocialScreenCapture", "Frame encoder is stopping", error);
+        }
+    }
+
+    private Bitmap imageToBitmap(Image image) {
+        Image.Plane[] planes = image.getPlanes();
+        if (planes.length == 0) {
+            throw new IllegalStateException("화면 프레임이 비어 있어.");
+        }
+        Image.Plane plane = planes[0];
+        int pixelStride = plane.getPixelStride();
+        int paddedWidth = image.getWidth()
+                + (plane.getRowStride() - pixelStride * image.getWidth()) / pixelStride;
+        Bitmap padded = Bitmap.createBitmap(paddedWidth, image.getHeight(), Bitmap.Config.ARGB_8888);
+        padded.copyPixelsFromBuffer(plane.getBuffer());
+        Bitmap result = Bitmap.createBitmap(padded, 0, 0, image.getWidth(), image.getHeight());
+        if (result != padded) {
+            padded.recycle();
+        }
+        return result;
+    }
+
+    private void stopCapture(boolean stopProjection, boolean notifyEnded) {
+        if (stopping) {
+            return;
+        }
+        stopping = true;
+
+        if (virtualDisplay != null) {
+            virtualDisplay.release();
+            virtualDisplay = null;
+        }
+        if (imageReader != null) {
+            imageReader.setOnImageAvailableListener(null, null);
+            imageReader.close();
+            imageReader = null;
+        }
+        if (encoder != null) {
+            encoder.shutdownNow();
+            encoder = null;
+        }
+        if (imageThread != null) {
+            imageThread.quitSafely();
+            imageThread = null;
+            imageHandler = null;
+        }
+
+        MediaProjection activeProjection = projection;
+        projection = null;
+        if (activeProjection != null) {
+            if (stopProjection) {
+                activeProjection.stop();
+            }
+            activeProjection.unregisterCallback(projectionCallback);
+        }
+        if (notifyEnded) {
+            Runnable listener = ScreenCaptureEvents.onEnded;
+            if (listener != null) {
+                listener.run();
+            }
+        }
+        stopping = false;
+    }
+
+    @Override
+    public void onDestroy() {
+        stopCapture(true, false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        } else {
+            stopForeground(true);
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}

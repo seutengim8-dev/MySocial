@@ -18,7 +18,7 @@
  *
  * v4.2
  * - 화면 공유는 OS 화면 선택창에서 직접 승인한 화면만 전송하고 카메라로 대체하지 않음
- * - getDisplayMedia를 지원하는 모바일 브라우저에서도 실제 화면 공유를 시도
+ * - 모바일 브라우저의 getDisplayMedia와 Capacitor 네이티브 캡처 브리지를 지원
  * - STUN 직접 연결을 유지하고 TURN은 배포 서버 설정만 사용 (공용 릴레이 fallback 없음)
  * - 카메라 권한: 큰 버튼 하나 누르면 브라우저 네이티브 권한 팝업이 바로 뜨게 (MZ 친화)
  *   거부된 경우에만 설정 안내 표시
@@ -723,34 +723,145 @@
     return cfg;
   }
 
-  async function captureScreenAndMic() {
-    if (typeof navigator.mediaDevices?.getDisplayMedia !== "function") {
-      throw new Error("이 브라우저는 실제 화면 공유를 지원하지 않아. 최신 브라우저에서 다시 시도해줘.");
+  async function captureNativeScreen(plugin) {
+    if (!plugin ||
+        typeof plugin.addListener !== "function" ||
+        typeof plugin.start !== "function" ||
+        typeof plugin.stop !== "function") {
+      throw new Error("네이티브 화면 공유 모듈을 찾지 못했어. MySocial 앱을 업데이트해줘.");
+    }
+    if (typeof document.createElement("canvas").captureStream !== "function") {
+      throw new Error("이 네이티브 앱의 브라우저 엔진은 화면 공유 영상을 만들 수 없어.");
     }
 
-    const screen = await navigator.mediaDevices.getDisplayMedia({
-      video: {
-        frameRate: { ideal: 30, max: 60 },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
-      },
-      audio: true,
-      selfBrowserSurface: "exclude",
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d", { alpha: false });
+    const stream = canvas.captureStream(12);
+    const track = stream.getVideoTracks()[0];
+    const image = new Image();
+    let decoding = false;
+    let hasFrame = false;
+    let resolveFirstFrame;
+    let rejectFirstFrame;
+    let cleanedUp = false;
+    const firstFrame = new Promise((resolve, reject) => {
+      resolveFirstFrame = resolve;
+      rejectFirstFrame = reject;
     });
+    const cleanup = async () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      for (const listener of listeners) {
+        try { await listener.remove(); } catch (_) {}
+      }
+      try { await plugin.stop(); } catch (e) { console.warn("[screen] native capture stop failed", e); }
+    };
+    const listeners = [];
+
+    const timeout = setTimeout(() => {
+      if (!hasFrame) rejectFirstFrame(new Error("화면 공유 승인이 시간 초과됐어. 다시 시도해줘."));
+    }, 30000);
+    try {
+      listeners.push(await plugin.addListener("frame", (frame) => {
+        if (cleanedUp || !frame || typeof frame.data !== "string" || decoding) return;
+        decoding = true;
+        image.onload = () => {
+          decoding = false;
+          if (!context) {
+            rejectFirstFrame(new Error("화면 공유 영상을 초기화하지 못했어."));
+            return;
+          }
+          if (canvas.width !== image.naturalWidth || canvas.height !== image.naturalHeight) {
+            canvas.width = image.naturalWidth;
+            canvas.height = image.naturalHeight;
+          }
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          if (!hasFrame) {
+            hasFrame = true;
+            resolveFirstFrame();
+          }
+        };
+        image.onerror = () => {
+          decoding = false;
+          rejectFirstFrame(new Error("네이티브 화면 프레임을 읽지 못했어."));
+        };
+        image.src = `data:image/jpeg;base64,${frame.data}`;
+      }));
+      listeners.push(await plugin.addListener("ended", () => {
+        if (cleanedUp) return;
+        if (!hasFrame) rejectFirstFrame(new Error("화면 공유가 시작되기 전에 종료됐어."));
+        else if (outgoingScreenShareStarting || screenRole === "caller" || groupSessions.length) {
+          hangupScreen("화면 공유가 종료됐어.");
+        }
+      }));
+      listeners.push(await plugin.addListener("captureError", (event) => {
+        if (cleanedUp) return;
+        const error = new Error(event && event.message || "네이티브 화면 공유를 시작하지 못했어.");
+        if (!hasFrame) rejectFirstFrame(error);
+        else hangupScreen(error.message);
+      }));
+
+      await Promise.race([
+        plugin.start().then(() => firstFrame),
+        firstFrame,
+      ]);
+      const stop = track.stop.bind(track);
+      track.stop = () => {
+        void cleanup();
+        stop();
+      };
+      return stream;
+    } catch (e) {
+      await cleanup();
+      track.stop();
+      throw e;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function captureScreenAndMic() {
+    const nativePlugin = window.Capacitor?.Plugins?.MySocialScreenCapture;
+    let screen;
+    if (nativePlugin) {
+      screen = await captureNativeScreen(nativePlugin);
+    } else {
+      if (window.Capacitor?.isNativePlatform?.()) {
+        throw new Error("이 앱에 네이티브 화면 공유 기능이 없어. 화면 공유를 지원하는 MySocial 앱을 설치해줘.");
+      }
+      if (typeof navigator.mediaDevices?.getDisplayMedia !== "function") {
+        throw new Error("이 브라우저는 실제 화면 공유를 지원하지 않아. 지원 브라우저에서 열어줘.");
+      }
+      screen = await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          frameRate: { ideal: 30, max: 60 },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
+        audio: true,
+        selfBrowserSurface: "exclude",
+      });
+    }
 
     let mic = null;
-    if (typeof navigator.mediaDevices?.getUserMedia === "function") try {
-      mic = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
-        video: false,
-      });
-    } catch (_) {}
+    if (typeof navigator.mediaDevices?.getUserMedia === "function") {
+      try {
+        mic = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true },
+          video: false,
+        });
+      } catch (_) {}
+    }
 
     return { screen, mic };
   }
 
   function isCancel(e) {
-    return !!e && (e.name === "NotAllowedError" || e.name === "AbortError");
+    return !!e && (
+      e.name === "NotAllowedError" ||
+      e.name === "AbortError" ||
+      /화면 공유가 취소됐어/.test(e.message || "")
+    );
   }
 
   function clearRing() {
