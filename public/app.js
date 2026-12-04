@@ -1,5 +1,9 @@
-(async()=>{
-  const parts = await Promise.all([0,1].map(i => fetch('/app_part'+i+'.b64').then(r=>r.text())));
-  const code = atob(parts.join('').replace(/\s+/g,''));
-  (0,eval)(code);
-})().catch(e=>{console.error(e);document.body.innerHTML='<p style="padding:2rem">앱 로딩 실패. 새로고침 해줘.</p>'});
+/* temporary loader: loads last known-good app.js until full file is replaced */
+(function () {
+  var s = document.createElement("script");
+  s.src = "https://cdn.jsdelivr.net/gh/seutengim8-dev/MySocial@8aa5f19fd8a0da353563455a14798e1f454561e1/public/app.js";
+  s.onerror = function () {
+    document.body.innerHTML = '<p style="padding:2rem;font-family:sans-serif">앱 스크립트를 불러오지 못했어. 새로고침 해줘.</p>';
+  };
+  document.head.appendChild(s);
+})();
