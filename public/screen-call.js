@@ -696,7 +696,3 @@
   setTimeout(boot, 4000);
   setTimeout(boot, 8000);
 })();
-  }
-  setTimeout(boot, 1500);
-  setTimeout(boot, 4000);
-})();
