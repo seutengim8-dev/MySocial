@@ -15,10 +15,10 @@
  *
  * v4.1
  * - 전체화면 시 마우스 커서 사라지던(산데비스탄) 문제 수정: 스테이지 전체 풀스크린 + cursor 강제 유지
- * - 핸드폰/모바일에서도 화면공유 가능하게: getDisplayMedia 없으면 카메라(후면 우선)로 폴백
  *
  * v4.2
- * - 모바일에서 화면공유 버튼 누르면 바로 "취소" 되던 문제: 모바일은 getDisplayMedia 건너뛰고 카메라로 직행
+ * - 화면 공유는 OS 화면 선택창에서 직접 승인한 화면만 전송하고 카메라로 대체하지 않음
+ * - getDisplayMedia를 지원하는 모바일 브라우저에서도 실제 화면 공유를 시도
  * - STUN 직접 연결을 유지하고 TURN은 배포 서버 설정만 사용 (공용 릴레이 fallback 없음)
  * - 카메라 권한: 큰 버튼 하나 누르면 브라우저 네이티브 권한 팝업이 바로 뜨게 (MZ 친화)
  *   거부된 경우에만 설정 안내 표시
@@ -30,11 +30,15 @@
   const MAX_GROUP = 4;
   const RING_TIMEOUT_MS = 45000;
   const CALLS_KEY = "ms_screen_calls";
+  const SHARE_PREF_KEY = "ms_screen_share_allowed";
   const $ = (id) => document.getElementById(id);
 
   let screenRtc = null;
   let screenTurnConfigured = false;
   let screenTurnPortOne = false;
+  let outgoingScreenShareAllowed = true;
+  let sharePreferenceLoaded = false;
+  let outgoingScreenShareStarting = false;
   let screenStream = null;
   let audioStream = null;
   let screenCallId = null;
@@ -98,13 +102,13 @@
       return connectionFailureMessage();
     }
     if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) {
-      return "카메라/화면 권한이 필요해. 허용 후 다시 시도해줘.";
+      return "화면 공유 권한이 필요해. 시스템 화면 공유 창에서 허용해줘.";
     }
     if (e && (e.name === "NotFoundError" || e.name === "DevicesNotFoundError")) {
-      return "카메라나 공유할 화면을 찾지 못했어.";
+      return "공유할 화면을 찾지 못했어.";
     }
     if (e && (e.name === "NotReadableError" || e.name === "TrackStartError")) {
-      return "카메라가 다른 앱에서 사용 중일 수 있어. 다른 앱 종료 후 다시 시도해줘.";
+      return "화면을 공유할 수 없어. 다른 화면 공유를 종료하고 다시 시도해줘.";
     }
     if (e && e.name === "OverconstrainedError") {
       return "이 기기에서 지원하지 않는 카메라 설정이야. 다시 시도해줘.";
@@ -113,6 +117,22 @@
       return "카메라 권한이 필요해. 허용 후 다시 시도해줘.";
     }
     return m;
+  }
+
+  function loadSharePreference() {
+    if (sharePreferenceLoaded) return;
+    sharePreferenceLoaded = true;
+    try {
+      outgoingScreenShareAllowed = localStorage.getItem(SHARE_PREF_KEY) !== "false";
+    } catch (e) {
+      console.warn("[screen] could not read screen-share preference", e);
+    }
+  }
+
+  function canStartOutgoingScreenShare() {
+    if (outgoingScreenShareAllowed) return true;
+    toast("내 화면 공유가 꺼져 있어. 프로필 설정에서 허용해줘.");
+    return false;
   }
 
   /* 카메라 권한 — MZ 친화적 UX
@@ -455,9 +475,62 @@
   }
 
   /* ---------- UI 버튼 ---------- */
+  function updateOutgoingShareControls() {
+    const disabled = !outgoingScreenShareAllowed;
+    for (const id of ["screenCallBtn", "groupStreamBtn"]) {
+      const button = $(id);
+      if (!button) continue;
+      button.disabled = disabled;
+      if (disabled) button.title = "프로필 설정에서 내 화면 공유를 허용해줘.";
+    }
+  }
+
+  function ensureSharePreferenceControl() {
+    const modal = $("profileModal");
+    if (!modal || $("allowOutgoingScreenShare")) return;
+    const actions = modal.querySelector(".row");
+    if (!actions) return;
+
+    const setting = document.createElement("div");
+    setting.className = "stack";
+    setting.style.margin = "8px 0";
+    const label = document.createElement("label");
+    label.className = "row sub";
+    label.style.cursor = "pointer";
+    const checkbox = document.createElement("input");
+    checkbox.id = "allowOutgoingScreenShare";
+    checkbox.type = "checkbox";
+    checkbox.style.width = "auto";
+    checkbox.checked = outgoingScreenShareAllowed;
+    const text = document.createElement("span");
+    text.textContent = "내 화면 공유 허용";
+    label.append(checkbox, text);
+    const note = document.createElement("small");
+    note.className = "sub";
+    note.textContent = "끄면 다른 사람 화면은 계속 볼 수 있지만, 내 화면은 공유되지 않아. 이 기기에만 저장돼.";
+    setting.append(label, note);
+    actions.parentNode.insertBefore(setting, actions);
+
+    checkbox.onchange = () => {
+      outgoingScreenShareAllowed = checkbox.checked;
+      updateOutgoingShareControls();
+      if (!outgoingScreenShareAllowed &&
+          (outgoingScreenShareStarting || screenRole === "caller" || groupSessions.length)) {
+        hangupScreen("내 화면 공유를 껐어.");
+      }
+      try {
+        localStorage.setItem(SHARE_PREF_KEY, String(outgoingScreenShareAllowed));
+      } catch (e) {
+        console.error("[screen] could not save screen-share preference", e);
+        toast("설정을 이 기기에 저장하지 못했어. 현재 탭에서만 적용돼.");
+      }
+    };
+  }
+
   function ensureUi() {
     injectStyle();
     ensureStage();
+    ensureSharePreferenceControl();
 
     if (!$("screenCallBtn") && $("callBtn")) {
       const btn = document.createElement("button");
@@ -482,6 +555,7 @@
       $("callBtn").parentNode.appendChild(gbtn);
       gbtn.onclick = () => startGroupStream();
     }
+    updateOutgoingShareControls();
 
     if (!titleObserved && $("chatTitle")) {
       titleObserved = true;
@@ -649,91 +723,29 @@
     return cfg;
   }
 
-  function isMobileLike() {
-    try {
-      const ua = navigator.userAgent || "";
-      const touch = navigator.maxTouchPoints > 1 || "ontouchstart" in window;
-      return /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua) || (touch && Math.min(screen.width, screen.height) < 900);
-    } catch (_) {
-      return false;
-    }
-  }
-
   async function captureScreenAndMic() {
-    let screen = null;
-    let usedCameraFallback = false;
-    const mobile = isMobileLike();
-
-    // 모바일은 getDisplayMedia 가 거의 무조건 실패/취소로 떨어지므로 아예 건너뛰고 카메라로 바로 감
-    // (이전에는 NotAllowedError/AbortError 를 "사용자가 취소"로 처리해서 바로 끝나버림)
-    if (!mobile && navigator.mediaDevices?.getDisplayMedia) {
-      try {
-        screen = await navigator.mediaDevices.getDisplayMedia({
-          video: {
-            frameRate: { ideal: 30, max: 60 },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
-          },
-          audio: true,
-          selfBrowserSurface: "exclude",
-        });
-      } catch (e) {
-        // 데스크톱에서 진짜로 사용자가 취소한 경우만 상위로 올림
-        if (isCancel(e)) throw e;
-        console.warn("[screen] getDisplayMedia failed, try camera fallback", e);
-      }
+    if (typeof navigator.mediaDevices?.getDisplayMedia !== "function") {
+      throw new Error("이 브라우저는 실제 화면 공유를 지원하지 않아. 최신 브라우저에서 다시 시도해줘.");
     }
 
-    // 모바일 또는 getDisplayMedia 실패 → 카메라로 대체
-    if (!screen) {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error("이 브라우저는 화면/카메라 공유를 지원하지 않아. Chrome 권장.");
-      }
-      usedCameraFallback = true;
-      // 제약은 최대한 단순하게 (OverconstrainedError 방지)
-      const tries = [
-        { video: { facingMode: { ideal: "environment" } }, audio: false },
-        { video: { facingMode: "user" }, audio: false },
-        { video: true, audio: false },
-      ];
-      let lastErr = null;
-      for (const constraints of tries) {
-        try {
-          screen = await navigator.mediaDevices.getUserMedia(constraints);
-          lastErr = null;
-          break;
-        } catch (err) {
-          lastErr = err;
-          console.warn("[screen] getUserMedia try failed", constraints, err && err.name, err && err.message);
-        }
-      }
-      if (!screen) {
-        if (lastErr && (lastErr.name === "NotAllowedError" || lastErr.name === "SecurityError")) {
-          showCameraPermissionHelp({ alreadyBlocked: true });
-          const err = new Error("카메라 권한이 필요해. 설정에서 카메라 허용해줘.");
-          err.name = "NotAllowedError";
-          throw err;
-        }
-        throw lastErr || new Error("카메라를 시작할 수 없어.");
-      }
-      if (mobile) {
-        toast("📱 모바일은 브라우저 제한 때문에 카메라로 공유해. (진짜 화면공유는 데스크톱 Chrome에서!)");
-      } else {
-        toast("화면 공유가 안 돼서 카메라로 대신 공유해.");
-      }
-    }
+    const screen = await navigator.mediaDevices.getDisplayMedia({
+      video: {
+        frameRate: { ideal: 30, max: 60 },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+      },
+      audio: true,
+      selfBrowserSurface: "exclude",
+    });
 
     let mic = null;
-    try {
+    if (typeof navigator.mediaDevices?.getUserMedia === "function") try {
       mic = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
         video: false,
       });
     } catch (_) {}
 
-    if (usedCameraFallback && screen) {
-      screen._msCameraFallback = true;
-    }
     return { screen, mic };
   }
 
@@ -825,6 +837,11 @@
     cleanupPeerOnly();
     // 화면 선택창을 먼저 띄움 (사용자 클릭 직후여야 브라우저가 허용함)
     const { screen, mic } = await captureScreenAndMic();
+    if (!outgoingScreenShareAllowed) {
+      screen.getTracks().forEach((track) => track.stop());
+      if (mic) mic.getTracks().forEach((track) => track.stop());
+      throw new Error("내 화면 공유가 꺼져 있어.");
+    }
     screenStream = screen;
     audioStream = mic;
 
@@ -863,6 +880,7 @@
    * - 둘 다 없으면 에러 대신 친구 선택 팝업을 띄움
    */
   async function startScreenCall1to1(target) {
+    if (!canStartOutgoingScreenShare()) return;
     if (busy()) {
       toast("이미 화면 공유 중이야.");
       return;
@@ -877,6 +895,7 @@
       return;
     }
     starting = true;
+    outgoingScreenShareStarting = true;
     const seq = ++startSeq;
     let stage = "화면 선택";
     try {
@@ -913,18 +932,17 @@
       armRingTimeout();
     } catch (e) {
       console.error("[screen]", stage, e);
-      const cancelled = isCancel(e) && stage === "화면 선택" && !isMobileLike();
+      const cancelled = isCancel(e) && stage === "화면 선택";
       hangupScreen();
-      if (e && (e.name === "NotAllowedError" || /카메라 권한/i.test(e.message || ""))) {
-        showCameraPermissionHelp({ alreadyBlocked: true });
-      }
       toast(cancelled ? "화면 공유가 취소됐어." : stage + " 실패: " + friendlyError(e));
     } finally {
       starting = false;
+      outgoingScreenShareStarting = false;
     }
   }
 
   async function startGroupStream() {
+    if (!canStartOutgoingScreenShare()) return;
     const g = gActiveGroup();
     if (!g || !g.members) {
       toast("그룹 채팅에서만 단체 방송이 가능해.");
@@ -948,6 +966,7 @@
       toast("지금은 최대 " + MAX_GROUP + "명까지 동시 방송 가능해. 앞 " + MAX_GROUP + "명에게만 연결해.");
     }
     starting = true;
+    outgoingScreenShareStarting = true;
     const seq = ++startSeq;
     let stage = "화면 선택";
     try {
@@ -1015,14 +1034,12 @@
       armRingTimeout();
     } catch (e) {
       console.error("[screen]", stage, e);
-      const cancelled = isCancel(e) && stage === "화면 선택" && !isMobileLike();
+      const cancelled = isCancel(e) && stage === "화면 선택";
       hangupScreen();
-      if (e && (e.name === "NotAllowedError" || /카메라 권한/i.test(e.message || ""))) {
-        showCameraPermissionHelp({ alreadyBlocked: true });
-      }
       toast(cancelled ? "화면 방송이 취소됐어." : stage + " 실패: " + friendlyError(e));
     } finally {
       starting = false;
+      outgoingScreenShareStarting = false;
     }
   }
 
@@ -1251,6 +1268,7 @@
   }
 
   function boot() {
+    loadSharePreference();
     ensureUi();
     hookInbox();
     ensurePatch();
