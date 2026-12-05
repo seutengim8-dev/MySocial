@@ -58,6 +58,8 @@ For the Android Chrome download button, publish a release-signed APK at `public/
 
 The mobile install button first uses the browser PWA installation prompt and adds MySocial to the phone's home screen. iPhone Safari shows manual “공유 → 홈 화면에 추가” instructions. The manifest has standalone display mode and 192px/512px icons, and the service worker caches the app shell for install/offline startup.
 
+The `Build Android APK` Actions workflow accepts `server_url` (defaults to `https://themysocialkorea.com`) and packages a debug APK configured to load that HTTPS site. Dispatch it from the Actions tab and download the `mysocial-android-debug` artifact. This debug build is for testing; a stable release signing key is needed for updates and public distribution.
+
 ### iOS
 
 Full-device capture requires Apple's ReplayKit Broadcast Upload Extension; in-app `getDisplayMedia` cannot be assumed in a WKWebView.
