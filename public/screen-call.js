@@ -43,6 +43,8 @@
   let outgoingScreenShareStarting = false;
   let screenStream = null;
   let audioStream = null;
+  let audioSources = { system: [], microphone: [] };
+  let activeAudioSource = null;
   let screenCallId = null;
   let screenRole = null; // "caller" | "callee"
   let pendingIce = [];
@@ -56,7 +58,6 @@
   let incoming = null;
   let starting = false;
   let startSeq = 0;
-  let muted = false;
   let inboxHooked = false;
   let inboxPatched = false;
   let titleObserved = false;
@@ -76,6 +77,55 @@
   function ringOff() { try { if (typeof stopTone === "function") stopTone(); } catch (_) {} }
 
   function busy() { return !!(starting || screenCallId || groupSessions.length); }
+
+  function getAudioTools() {
+    return window.MySocialScreenShareAudio || {
+      collectSources: (screen, microphone) => ({
+        system: screen?.getAudioTracks?.() || [],
+        microphone: microphone?.getAudioTracks?.() || [],
+      }),
+      availableSources: (sources) => ["system", "microphone"].filter((name) =>
+        (sources[name] || []).some((track) => track.readyState !== "ended")
+      ),
+      initialSource: (sources) => {
+        const available = ["system", "microphone"].filter((name) =>
+          (sources[name] || []).some((track) => track.readyState !== "ended")
+        );
+        return available.includes("system") ? "system" : available[0] || null;
+      },
+      nextSource: (sources, current) => {
+        const available = ["system", "microphone"].filter((name) =>
+          (sources[name] || []).some((track) => track.readyState !== "ended")
+        );
+        if (available.length < 2) return current === available[0] ? null : available[0] || null;
+        return available[(available.indexOf(current) + 1 + available.length) % available.length];
+      },
+      applySource: (sources, selected) => {
+        for (const [name, tracks] of Object.entries(sources)) {
+          for (const track of tracks) track.enabled = name === selected;
+        }
+      },
+      sourceLabel: (source) => source === "system"
+        ? "🔊 컴퓨터 소리"
+        : source === "microphone" ? "🎙️ 마이크" : "🔇 소리 꺼짐",
+    };
+  }
+
+  function setAudioSource(source) {
+    const tools = getAudioTools();
+    activeAudioSource = source;
+    tools.applySource(audioSources, source);
+    const button = $("ssMute");
+    if (!button) return;
+    button.textContent = tools.sourceLabel(source);
+    button.title = "눌러서 컴퓨터 소리와 마이크를 전환";
+    button.setAttribute("aria-label", button.title);
+  }
+
+  function toggleAudioSource() {
+    const tools = getAudioTools();
+    setAudioSource(tools.nextSource(audioSources, activeAudioSource));
+  }
 
   function toast(msg) {
     if (window.toast) return window.toast(msg);
@@ -351,7 +401,7 @@
       '<div><strong id="ssTitle"></strong><div id="ssStatus" class="sub"></div></div>' +
       '<div class="actions">' +
       '<button id="ssSound" class="ghost mini hidden" type="button">🔊 소리 켜기</button>' +
-      '<button id="ssMute" class="ghost mini hidden" type="button">🎙️ 음소거</button>' +
+      '<button id="ssMute" class="ghost mini hidden" type="button">🔊 컴퓨터 소리</button>' +
       '<button id="ssWide" class="ghost mini" type="button" title="채팅 영역 넓히기/줄이기">↔ 비율</button>' +
       '<button id="ssFull" class="ghost mini" type="button">⛶ 전체화면</button>' +
       '<button id="ssEnd" class="mini ss-end" type="button">종료</button>' +
@@ -378,11 +428,7 @@
         }
       } catch (_) {}
     };
-    $("ssMute").onclick = () => {
-      muted = !muted;
-      if (audioStream) audioStream.getAudioTracks().forEach((t) => (t.enabled = !muted));
-      $("ssMute").textContent = muted ? "🎙️ 마이크 켜기" : "🎙️ 음소거";
-    };
+    $("ssMute").onclick = toggleAudioSource;
     $("ssSound").onclick = async () => {
       const a = $("screenRemoteAudio");
       try { if (a) await a.play(); $("ssSound").classList.add("hidden"); } catch (_) { toast("소리 재생을 허용해 줘."); }
@@ -408,10 +454,12 @@
       wait.style.display = role === "sender" ? "none" : "grid";
       wait.textContent = "화면을 불러오는 중...";
     }
-    muted = false;
     if ($("ssMute")) {
-      $("ssMute").textContent = "🎙️ 음소거";
-      $("ssMute").classList.toggle("hidden", !(role === "sender" && audioStream && audioStream.getAudioTracks().length));
+      setAudioSource(activeAudioSource);
+      $("ssMute").classList.toggle(
+        "hidden",
+        !(role === "sender" && getAudioTools().availableSources(audioSources).length)
+      );
     }
     if ($("ssSound")) $("ssSound").classList.add("hidden");
     const app = $("appView");
@@ -848,7 +896,7 @@
       if (typeof navigator.mediaDevices?.getDisplayMedia !== "function") {
         const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
         throw new Error(isMobile
-          ? "휴대폰 화면 공유는 설치형 MySocial 앱에서 이용해줘."
+          ? "휴대폰 브라우저/PWA에서는 화면 공유를 지원하지 않아. 화면 공유 기능이 포함된 MySocial APK 앱을 열어줘."
           : "현재 브라우저는 화면 공유를 지원하지 않아. Chrome이나 Edge에서 다시 시도해줘.");
       }
       screen = await navigator.mediaDevices.getDisplayMedia({
@@ -871,6 +919,11 @@
         });
       } catch (_) {}
     }
+
+    const audioTools = getAudioTools();
+    audioSources = audioTools.collectSources(screen, mic);
+    activeAudioSource = audioTools.initialSource(audioSources);
+    audioTools.applySource(audioSources, activeAudioSource);
 
     return { screen, mic };
   }
@@ -959,7 +1012,7 @@
         }
         if ($("ssWait")) $("ssWait").style.display = "none";
       } else {
-        // 화면 소리 + 마이크 소리를 하나의 스트림으로 합쳐서 재생
+        // Receives whichever audio source the screen-share sender selected.
         if (!remoteAudioStream) remoteAudioStream = new MediaStream();
         remoteAudioStream.addTrack(t);
         const a = $("screenRemoteAudio");
@@ -1319,6 +1372,8 @@
       audioStream.getTracks().forEach((t) => t.stop());
       audioStream = null;
     }
+    audioSources = { system: [], microphone: [] };
+    activeAudioSource = null;
     remoteVideoStream = null;
     remoteAudioStream = null;
     if ($("remoteVideo")) {
