@@ -173,8 +173,8 @@
       "이번 한 번만 설치하면 다음 업데이트부터는 앱 안에서 바로 진행돼.",
       "설치 파일 받기",
       function () {
-        var url = location.origin + "/download.html";
-        try { window.open(url, "_system"); } catch (_) { location.assign(url); }
+        var host = location.hostname.indexOf("www.") === 0 ? location.hostname : "www." + location.hostname;
+        location.href = location.protocol + "//" + host + "/download.html";
       },
       snooze
     );
