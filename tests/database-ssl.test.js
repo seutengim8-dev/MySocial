@@ -3,7 +3,15 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Client } = require("pg");
-const { databasePoolConfig, databaseSslOption } = require("../lib/database-ssl");
+const { databasePoolConfig, databaseSslOption, resolveDatabaseSslMode } = require("../lib/database-ssl");
+
+test("Render defaults to require only when no explicit mode or provider CA is configured", () => {
+  assert.equal(resolveDatabaseSslMode(undefined, true), "require");
+  assert.equal(resolveDatabaseSslMode("", true), "require");
+  assert.equal(resolveDatabaseSslMode(undefined, true, "provider-ca"), undefined);
+  assert.equal(resolveDatabaseSslMode("verify-full", true), "verify-full");
+  assert.equal(resolveDatabaseSslMode(undefined, false), undefined);
+});
 
 test("database TLS validates the server certificate by default", () => {
   assert.deepEqual(databaseSslOption(undefined), { rejectUnauthorized: true });

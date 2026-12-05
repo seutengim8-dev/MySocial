@@ -7,7 +7,7 @@
 - 이메일 OTP (2단계 로그인)
 - 세션 쿠키 `httpOnly`, production 에서 `secure`
 - 로그인 사용자 API 응답은 브라우저/서비스 워커 캐시에 저장하지 않음
-- PostgreSQL TLS 인증서를 기본 검증함; 자체 서명 인증서는 제공자의 루트 CA를 `DATABASE_SSL_CA`에 설정. Render Blueprint는 내부 PostgreSQL에 `DATABASE_SSL=require`를 적용해 TLS를 유지하면서 인증서 검증을 생략하고, `DATABASE_SSL=disable`은 신뢰할 수 있는 사설 네트워크에서만 사용
+- PostgreSQL TLS 인증서를 기본 검증함; 자체 서명 인증서는 제공자의 루트 CA를 `DATABASE_SSL_CA`에 설정. Render는 `DATABASE_SSL`과 CA가 지정되지 않은 경우 `require`를 기본 적용해 TLS를 유지하면서 인증서 검증을 생략함. 제공자 CA로 검증하려면 `DATABASE_SSL=verify-full`과 `DATABASE_SSL_CA`를 함께 설정하고, `DATABASE_SSL=disable`은 사용하지 말 것
 - 인라인 JavaScript를 제거하고 CSP에서 same-origin 스크립트만 허용
 - 업로드 시 확장자가 아니라 **파일 매직 바이트** 검사
 - 신고 / 차단 / 계정 정지
