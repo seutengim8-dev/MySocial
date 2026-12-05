@@ -1,4 +1,5 @@
 const express=require("express"),session=require("express-session"),helmet=require("helmet"),bcrypt=require("bcryptjs"),fs=require("fs"),path=require("path"),crypto=require("crypto"),multer=require("multer"),connectPgSimple=require("connect-pg-simple"),rateLimit=require("express-rate-limit");
+const {Readable}=require("node:stream");
 const app=express(),PORT=process.env.PORT||3000,DATA=path.join(__dirname,"data"),PUB=path.join(__dirname,"public");
 let webpush=null,admin=null,apn=null;
 try{webpush=require("web-push");}catch{}
@@ -70,7 +71,7 @@ if(production&&!databaseUrl)throw new Error("공개 배포에는 DATABASE_URL(Po
 const cloudinaryEnabled=!!(process.env.CLOUDINARY_CLOUD_NAME&&process.env.CLOUDINARY_API_KEY&&process.env.CLOUDINARY_API_SECRET);
 let cloudinary=null;
 if(cloudinaryEnabled){cloudinary=require("cloudinary").v2;cloudinary.config({cloud_name:process.env.CLOUDINARY_CLOUD_NAME,api_key:process.env.CLOUDINARY_API_KEY,api_secret:process.env.CLOUDINARY_API_SECRET,secure:true});}
-app.use(helmet({contentSecurityPolicy:{useDefaults:false,directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'","'unsafe-inline'"],imgSrc:["'self'","data:","blob:","https://res.cloudinary.com"],mediaSrc:["'self'","blob:","https://res.cloudinary.com"],connectSrc:["'self'"],workerSrc:["'self'"],manifestSrc:["'self'"],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"],frameAncestors:["'self'"]}}}));app.use(express.json({limit:"2mb"}));app.use(express.urlencoded({extended:false}));
+app.use(helmet({contentSecurityPolicy:{useDefaults:false,directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'","'unsafe-inline'"],imgSrc:["'self'","data:","blob:","https://res.cloudinary.com","https://*.cloudinary.com"],mediaSrc:["'self'","blob:","https://res.cloudinary.com","https://*.cloudinary.com"],connectSrc:["'self'"],workerSrc:["'self'"],manifestSrc:["'self'"],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"],frameAncestors:["'self'"]}}}));app.use(express.json({limit:"2mb"}));app.use(express.urlencoded({extended:false}));
 app.set("trust proxy",1);
 // 로그인한 사용자는 로그아웃하기 전까지 유지된다. (쿠키 최대 수명 약 400일, 접속할 때마다 연장)
 const REMEMBER_MS=400*24*60*60*1000;
@@ -81,6 +82,35 @@ const apk=require("./lib/apk-download").createApkHandlers();
 const readLatestAppVersion=require("./lib/app-version").readLatest;
 app.get("/downloads/mysocial.apk",apk.download);app.get("/api/apk-status",apk.status);
 app.get("/api/app-version",(q,s)=>{const latest=readLatestAppVersion();if(!latest)return s.status(503).json({error:"업데이트 정보를 준비하고 있어."});s.json({latest})});
+const resolveMediaTarget=require("./lib/media-proxy").resolveTarget;
+app.get("/media",async(q,s)=>{
+  const target=resolveMediaTarget(q.query.u,{cloudName:process.env.CLOUDINARY_CLOUD_NAME,uploadsDir:path.join(PUB,"uploads")});
+  if(!target)return s.status(400).type("text/plain").send("unsupported media");
+  if(target.file){
+    s.set("Cache-Control","public, max-age=86400");
+    return s.sendFile(target.file,e=>{if(e&&!s.headersSent)s.status(404).end();});
+  }
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+  try{
+    const upstream=await fetch(target.remote,{redirect:"follow",signal:controller.signal});
+    const type=(upstream.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
+    if(!upstream.ok||!upstream.body||!type.startsWith("image/")){
+      console.error("media proxy 실패:",upstream.status,type||"no-type",target.remote.pathname);
+      return s.status(502).end();
+    }
+    const size=Number(upstream.headers.get("content-length")||0);
+    if(size>25*1024*1024)return s.status(413).end();
+    s.set("Content-Type",type);
+    s.set("Cache-Control","public, max-age=86400");
+    s.set("X-Content-Type-Options","nosniff");
+    Readable.fromWeb(upstream.body).on("error",()=>s.destroy()).pipe(s);
+  }catch(e){
+    if(!s.headersSent)s.status(502).end();
+    if(e.name!=="AbortError")console.error("media proxy 오류:",e.message);
+  }finally{
+    clearTimeout(timer);
+  }
+});
 app.use(express.static(PUB));
 // 업로드: 확장자/MIME이 아니라 실제 파일 내용(매직 바이트)으로 종류를 확인하고, 이름은 서버가 정한다.
 class UploadError extends Error{}
