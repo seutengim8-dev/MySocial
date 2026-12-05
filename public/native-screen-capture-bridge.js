@@ -7,11 +7,6 @@
       return null;
     }
 
-    if (typeof capacitor.isPluginAvailable === "function" &&
-        !capacitor.isPluginAvailable(pluginName)) {
-      return null;
-    }
-
     const registeredPlugin = capacitor.Plugins?.[pluginName];
     if (registeredPlugin) return registeredPlugin;
     if (typeof capacitor.nativePromise !== "function" || typeof capacitor.addListener !== "function") {

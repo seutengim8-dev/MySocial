@@ -1,4 +1,4 @@
-const CACHE_NAME = "mysocial-pwa-v1";
+const CACHE_NAME = "mysocial-pwa-v2";
 const CORE_ASSETS = [
   "/",
   "/index.html",
@@ -7,6 +7,7 @@ const CORE_ASSETS = [
   "/screen-call.js",
   "/app-download.js",
   "/native-screen-capture-bridge.js",
+  "/media-preview.js",
   "/manifest.webmanifest",
   "/icon-192.png",
   "/icon-512.png"
@@ -26,7 +27,26 @@ self.addEventListener("activate", event => {
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
   if (event.request.mode === "navigate") {
-    event.respondWith(fetch(event.request).catch(() => caches.match("/index.html")));
+    event.respondWith(fetch(event.request).then(response => {
+      if (response && response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put("/", copy));
+      }
+      return response;
+    }).catch(() => caches.match("/index.html")));
+    return;
+  }
+  const url = new URL(event.request.url);
+  const isAppShell = url.origin === self.location.origin &&
+    CORE_ASSETS.includes(url.pathname);
+  if (isAppShell) {
+    event.respondWith(fetch(event.request).then(response => {
+      if (response && response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+      }
+      return response;
+    }).catch(() => caches.match(event.request)));
     return;
   }
   event.respondWith(caches.match(event.request).then(cached => cached || fetch(event.request).then(response => {
