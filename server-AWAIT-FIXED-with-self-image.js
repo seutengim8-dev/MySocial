@@ -34,7 +34,7 @@ function sendPush(userId,payload){
   for(const device of devices){
     if(device.platform==="android"&&firebaseApp){
       const data={kind:String(payload.kind||"message"),title:String(payload.title||"MySocial"),body:String(payload.body||"새 알림이 도착했어."),url:String(payload.url||"/"),tag:String(payload.tag||"mysocial"),callId:String(payload.callId||"")};
-      admin.messaging(firebaseApp).send({token:device.token,data,android:{priority:payload.kind==="incoming-call"?"high":"normal",ttl:payload.kind==="incoming-call"?60000:3600000}}).catch(async e=>{
+      admin.messaging(firebaseApp).send({token:device.token,notification:{title:data.title,body:data.body},data,android:{priority:payload.kind==="incoming-call"?"high":"normal",ttl:payload.kind==="incoming-call"?60000:3600000}}).catch(async e=>{
         if(["messaging/registration-token-not-registered","messaging/invalid-registration-token"].includes(e.code)){db.deviceTokens=db.deviceTokens.filter(x=>x.id!==device.id);await save("deviceTokens");}
         else console.error("FCM 전송 실패:",e.message);
       });
