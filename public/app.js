@@ -20,4 +20,5 @@
   }
   load("/native-screen-capture-bridge.js", loadScreenAudio, loadScreenAudio);
   load("/app-download.js");
+  load("/app-update.js");
 })();

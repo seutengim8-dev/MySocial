@@ -78,7 +78,9 @@ const PgSession=connectPgSimple(session);
 app.use(session({name:"mysocial.sid",store:pool?new PgSession({pool,tableName:"mysocial_sessions",createTableIfMissing:true}):undefined,secret:process.env.SESSION_SECRET||"mysocial-local-only-change-this-secret-4-0",resave:false,saveUninitialized:false,rolling:true,cookie:{httpOnly:true,sameSite:"lax",secure:production,maxAge:86400000}}));
 app.use("/api",(q,s,n)=>{s.set("Cache-Control","no-store");n()});
 const apk=require("./lib/apk-download").createApkHandlers();
+const readLatestAppVersion=require("./lib/app-version").readLatest;
 app.get("/downloads/mysocial.apk",apk.download);app.get("/api/apk-status",apk.status);
+app.get("/api/app-version",(q,s)=>{const latest=readLatestAppVersion();if(!latest)return s.status(503).json({error:"업데이트 정보를 준비하고 있어."});s.json({latest})});
 app.use(express.static(PUB));
 // 업로드: 확장자/MIME이 아니라 실제 파일 내용(매직 바이트)으로 종류를 확인하고, 이름은 서버가 정한다.
 class UploadError extends Error{}
@@ -132,7 +134,7 @@ const otpLimiter=rateLimit({windowMs:15*60*1000,limit:8,standardHeaders:"draft-7
 const emailOtpReady=!!(process.env.RESEND_API_KEY&&process.env.MAIL_FROM);
 const adminEmails=new Set((process.env.ADMIN_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
 const reportLimiter=rateLimit({windowMs:60*60*1000,limit:20,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"신고를 너무 많이 보냈어. 잠시 후 다시 시도해 줘."}});
-const TERMS_VERSION="2026-11-29",APP_VERSION="4.7.0",CONTACT_EMAIL=(process.env.CONTACT_EMAIL||"").trim();
+const TERMS_VERSION="2026-11-29",APP_VERSION="4.7.1",CONTACT_EMAIL=(process.env.CONTACT_EMAIL||"").trim();
 if(production&&!CONTACT_EMAIL)console.warn("[경고] CONTACT_EMAIL 환경변수가 없어서 약관/개인정보 처리방침에 문의 이메일이 표시되지 않아. 공개 전에 꼭 설정해 줘.");
 if(production&&!adminEmails.size)console.warn("[경고] ADMIN_EMAILS 환경변수가 없어서 신고를 처리할 운영자 계정이 없어.");
 async function sendLoginCode(to,code){

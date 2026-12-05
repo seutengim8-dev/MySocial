@@ -1,12 +1,13 @@
 {
   "name": "mysocial-independent",
-  "version": "4.7.0",
+  "version": "4.7.1",
   "private": true,
   "scripts": {
     "start": "node server.js",
     "preflight": "node scripts/preflight.js",
     "test": "node --test tests",
     "check:syntax": "node --check server.js && node --check db.js && node --check scripts/preflight.js",
+    "apk:meta": "node scripts/apk-version.js",
     "cap:sync": "cap sync",
     "cap:android": "cap open android",
     "cap:ios": "cap open ios"
