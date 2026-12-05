@@ -5,12 +5,20 @@ const assert = require("node:assert/strict");
 const { Client } = require("pg");
 const { databasePoolConfig, databaseSslOption, resolveDatabaseSslMode } = require("../lib/database-ssl");
 
-test("Render defaults to require only when no explicit mode or provider CA is configured", () => {
+test("Render requires TLS without a CA even when an incompatible mode is set", () => {
   assert.equal(resolveDatabaseSslMode(undefined, true), "require");
   assert.equal(resolveDatabaseSslMode("", true), "require");
+  assert.equal(resolveDatabaseSslMode("verify-full", true), "require");
+  assert.equal(resolveDatabaseSslMode("disable", true), "require");
   assert.equal(resolveDatabaseSslMode(undefined, true, "provider-ca"), undefined);
-  assert.equal(resolveDatabaseSslMode("verify-full", true), "verify-full");
+  assert.equal(resolveDatabaseSslMode("verify-full", true, "provider-ca"), "verify-full");
   assert.equal(resolveDatabaseSslMode(undefined, false), undefined);
+
+  const config = databasePoolConfig(
+    "postgresql://user:password@db.example.test/app",
+    resolveDatabaseSslMode("verify-full", true)
+  );
+  assert.equal(new Client(config).connectionParameters.ssl.rejectUnauthorized, false);
 });
 
 test("database TLS validates the server certificate by default", () => {
