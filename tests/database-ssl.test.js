@@ -30,6 +30,16 @@ test("database TLS can only be disabled by the explicit environment setting", ()
   assert.equal(new Client(config).connectionParameters.ssl, false);
 });
 
+test("database TLS require mode keeps TLS but allows Render's self-signed certificate", () => {
+  const config = databasePoolConfig(
+    "postgresql://user:password@db.example.test/app?sslmode=verify-full",
+    "require"
+  );
+  assert.deepEqual(new Client(config).connectionParameters.ssl, {
+    rejectUnauthorized: false,
+  });
+});
+
 test("database TLS accepts a configured provider CA without disabling verification", () => {
   const ca = "-----BEGIN CERTIFICATE-----\\ntrusted-provider-root\\n-----END CERTIFICATE-----";
   const config = databasePoolConfig(
