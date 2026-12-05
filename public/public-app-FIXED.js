@@ -5,10 +5,13 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 function toast(t){$("toasts").textContent=t;$("toasts").className="toast";setTimeout(()=>$("toasts").className="",2500)}
 async function syncExistingPush(){try{if(!me||!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)||Notification.permission!=="granted")return;const k=await api("/api/push/public-key");if(!k.enabled)return;const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();if(sub)await api("/api/push/subscribe",{method:"POST",body:JSON.stringify({subscription:sub})});}catch(e){console.warn("푸시 구독 동기화 실패:",e.message)}}
 let nativePushListenersReady=false;
+// Android 네이티브 푸시는 APK에 google-services.json이 포함된 뒤에만 켠다.
+// 설정 없이 register()를 호출하면 Firebase 미초기화 예외로 앱 프로세스가 즉시 종료된다.
+const NATIVE_PUSH_ENABLED=false;
 async function registerNativePush(){
  try{
   const cap=window.Capacitor,plugin=cap?.Plugins?.PushNotifications;
-  if(!cap||!plugin||!['android','ios'].includes(cap.getPlatform?.()))return;
+  if(!NATIVE_PUSH_ENABLED||!cap||!plugin||!['android','ios'].includes(cap.getPlatform?.()))return;
   if(!nativePushListenersReady){
    nativePushListenersReady=true;
    await plugin.addListener('registration',async token=>{
