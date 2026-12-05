@@ -3,6 +3,7 @@
 
   var cap = window.Capacitor;
   if (!cap || typeof cap.isNativePlatform !== "function" || !cap.isNativePlatform()) return;
+  if (typeof cap.getPlatform === "function" && cap.getPlatform() !== "android") return;
 
   var plugin = cap.Plugins && cap.Plugins.MySocialUpdater;
   var SNOOZE_KEY = "mysocial.update.snoozeUntil";

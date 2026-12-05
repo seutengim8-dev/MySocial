@@ -51,6 +51,7 @@ test("server exposes the public app version endpoint and the client loads the up
   assert.match(server, /app\.get\("\/api\/app-version"/);
   assert.match(loader, /load\("\/app-update\.js"\)/);
   assert.match(updater, /\/api\/app-version/);
+  assert.match(updater, /getPlatform/);
   assert.match(updater, /downloadAndInstall/);
   assert.match(plugin, /canRequestPackageInstalls/);
   assert.match(plugin, /ACTION_VIEW/);
