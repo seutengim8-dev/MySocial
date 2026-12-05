@@ -1,6 +1,10 @@
 name: Build Android APK
 
 # Actions 탭 -> "Build Android APK" -> Run workflow -> 서버 주소 입력 -> Run
+#
+# 이 버전은 저장소에 들어 있는 android/ 프로젝트(화면 공유 플러그인 포함)를 그대로 쓰고,
+# 패키지 이름만 Firebase(google-services.json)와 같은 com.seutengim.mysocial 로 맞춰서 빌드해.
+# 그 위에 수신 전화 벨소리/푸시 코드(apply-android-call.ps1)를 얹어.
 on:
   workflow_dispatch:
     inputs:
@@ -26,6 +30,7 @@ jobs:
         run: |
           if ($env:SERVER_URL -notmatch '^https://') { throw "서버 주소는 https:// 로 시작해야 해." }
           if (-not (Test-Path google-services.json)) { throw "저장소 맨 위에 google-services.json 파일이 없어. 업로드하고 다시 실행해줘." }
+          if (-not (Test-Path android/app/build.gradle)) { throw "저장소에 android/ 폴더가 없어." }
 
       - uses: actions/setup-node@v4
         with:
@@ -38,6 +43,32 @@ jobs:
 
       - name: Install dependencies
         run: npm install
+
+      - name: Match package name to Firebase (com.seutengim.mysocial)
+        shell: pwsh
+        run: |
+          $old = 'com.seutengim8.mysocial'
+          $new = 'com.seutengim.mysocial'
+          $oldDir = 'android/app/src/main/java/com/seutengim8/mysocial'
+          $newDir = 'android/app/src/main/java/com/seutengim/mysocial'
+
+          if (Test-Path $oldDir) {
+            New-Item -ItemType Directory -Force -Path $newDir | Out-Null
+            Get-ChildItem $oldDir -File | ForEach-Object { Move-Item $_.FullName $newDir -Force }
+            Remove-Item 'android/app/src/main/java/com/seutengim8' -Recurse -Force
+          }
+          if (-not (Test-Path (Join-Path $newDir 'MainActivity.java'))) { throw "MainActivity.java 를 못 찾았어." }
+
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          $files = Get-ChildItem android -Recurse -File -Include *.java,*.kt,*.gradle,*.xml,*.json,*.properties |
+            Where-Object { $_.FullName -notmatch '[\\/]build[\\/]' }
+          foreach ($f in $files) {
+            $t = [IO.File]::ReadAllText($f.FullName)
+            if ($t.Contains($old)) {
+              [IO.File]::WriteAllText($f.FullName, $t.Replace($old, $new), $utf8)
+              Write-Host "  패키지명 변경: $($f.FullName)"
+            }
+          }
 
       - name: Write Capacitor config
         shell: pwsh
@@ -52,17 +83,27 @@ jobs:
           }
           $cfg | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 capacitor.config.json
 
-      - name: Generate Android project
+      - name: Add google-services.json
         shell: pwsh
-        run: |
-          npx cap add android
-          Copy-Item google-services.json android/app/google-services.json
+        run: Copy-Item google-services.json android/app/google-services.json
 
       - name: Apply call-ringing code
         shell: pwsh
         env:
           SERVER_URL: ${{ inputs.server_url }}
         run: ./apply-android-call.ps1 -ServerUrl $env:SERVER_URL
+
+      - name: Verify screen-share plugin is included
+        shell: pwsh
+        run: |
+          $dir = 'android/app/src/main/java/com/seutengim/mysocial'
+          foreach ($f in 'MainActivity.java','MySocialScreenCapturePlugin.java','MySocialScreenCaptureService.java','CallRingService.java') {
+            if (-not (Test-Path (Join-Path $dir $f))) { throw "$f 가 없어. 화면 공유/벨소리 코드가 빠졌어." }
+          }
+          if ((Get-Content (Join-Path $dir 'MainActivity.java') -Raw) -notmatch 'MySocialScreenCapturePlugin') { throw "MainActivity 에 화면 공유 플러그인 등록이 없어." }
+          if ((Get-Content android/app/build.gradle -Raw) -notmatch 'applicationId "com\.seutengim\.mysocial"') { throw "applicationId 가 com.seutengim.mysocial 이 아니야." }
+          if ((Get-Content android/app/src/main/AndroidManifest.xml -Raw) -notmatch 'MySocialScreenCaptureService') { throw "AndroidManifest 에 화면 캡처 서비스가 없어." }
+          Write-Host "확인 완료: 화면 공유 + 벨소리 + 푸시 모두 포함"
 
       - name: Prepare signing key (자동 저장/재사용)
         shell: pwsh
