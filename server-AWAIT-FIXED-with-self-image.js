@@ -76,6 +76,7 @@ app.set("trust proxy",1);
 const REMEMBER_MS=400*24*60*60*1000;
 const PgSession=connectPgSimple(session);
 app.use(session({name:"mysocial.sid",store:pool?new PgSession({pool,tableName:"mysocial_sessions",createTableIfMissing:true}):undefined,secret:process.env.SESSION_SECRET||"mysocial-local-only-change-this-secret-4-0",resave:false,saveUninitialized:false,rolling:true,cookie:{httpOnly:true,sameSite:"lax",secure:production,maxAge:86400000}}));
+app.use("/api",(q,s,n)=>{s.set("Cache-Control","no-store");n()});
 app.use(express.static(PUB));
 // 업로드: 확장자/MIME이 아니라 실제 파일 내용(매직 바이트)으로 종류를 확인하고, 이름은 서버가 정한다.
 class UploadError extends Error{}

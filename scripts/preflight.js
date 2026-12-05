@@ -27,6 +27,9 @@ function check(opts = {}) {
     warn("CLOUDINARY_CLOUD_NAME", "없으면 이미지/영상 업로드가 막힐 수 있음");
     warn("CLOUDINARY_API_KEY", "");
     warn("CLOUDINARY_API_SECRET", "");
+    if (process.env.DATABASE_SSL === "disable") {
+      warnings.push("DATABASE_SSL=disable은 DB 연결을 암호화하지 않음");
+    }
 
     const secret = process.env.SESSION_SECRET || "";
     if (secret && secret.length < 24) {
