@@ -378,6 +378,8 @@ function createStorage({ pool, dataDir, log = console }) {
       db[k] = JSON.parse(fs.readFileSync(f, "utf8"));
     }
     for (const k of localKeys) db[k] = trackers[k].wrapArray(db[k]);
+    // 예전 파일 저장 모드에 남아 있던 생년월일은 더 보관하지 않는다. (나이 검증은 가입 시점에만)
+    for (const u of db.users) if (u && typeof u === "object" && "birth_date" in u) delete u.birth_date;
   }
 
   async function fullSync(k, tracker) {
@@ -535,6 +537,7 @@ function createStorage({ pool, dataDir, log = console }) {
       trackers[k].state.removed.clear();
       trackers[k].state.structureDirty = false;
     }
+    for (const u of db.users) if (u && typeof u === "object" && "birth_date" in u) delete u.birth_date;
     for (const k of remote) db[k] = [];
   }
 
@@ -557,6 +560,7 @@ let pool = null;
 if (process.env.DATABASE_URL) {
   const { Pool } = require("pg");
   const sslMode = resolveDatabaseSslMode(process.env.DATABASE_SSL, process.env.RENDER === "true");
-  pool = new Pool({ ...databasePoolConfig(process.env.DATABASE_URL, sslMode, process.env.DATABASE_SSL_CA), max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 });
+  // 쓰기 잠금 전용 연결 1개를 상시 점유하므로 넉넉히 잡는다. keepAlive로 유휴 연결이 끊기지 않게 한다.
+  pool = new Pool({ ...databasePoolConfig(process.env.DATABASE_URL, sslMode, process.env.DATABASE_SSL_CA), max: Math.max(5, Number(process.env.PG_POOL_MAX) || 10), idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000, keepAlive: true, keepAliveInitialDelayMillis: 10000 });
 }
 module.exports = { ...createStorage({ pool, dataDir: path.join(__dirname, "data") }), createStorage, SPECS, toRow, fromRow, REMOTE_KEYS };

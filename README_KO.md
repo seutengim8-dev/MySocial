@@ -48,8 +48,9 @@ npm start
 
 메일은 Resend가 우선이고, `BREVO_API_KEY`를 넣으면 Resend 장애/한도 초과 시 Brevo로 자동 폴백해.
 `MAIL_SIGNUP_DAILY_LIMIT`, `MAIL_LOGIN_DAILY_LIMIT`, `MAIL_DAILY_LIMIT`로 하루 발송 예산을 조절할 수 있어(기본 30/60/90).
-`TURNSTILE_SITE_KEY`와 `TURNSTILE_SECRET_KEY`를 함께 넣으면 가입에 Cloudflare Turnstile 캡차가 적용돼.
+`TURNSTILE_SITE_KEY`와 `TURNSTILE_SECRET_KEY`를 함께 넣으면 가입에 Cloudflare Turnstile 캡차가 적용돼. 키가 없으면 브라우저 연산 챌린지(PoW)가 자동으로 대신 동작해(외부 계정 불필요).
 `UPLOAD_CONCURRENCY`(기본 2)는 동시에 처리할 업로드 수야. Render 512MB에서는 2를 권장해.
+새로 올리는 이미지/영상은 Cloudinary `authenticated` 자산으로 저장하고, API 응답에서만 서명 URL을 붙여 내려줘. (DB에는 서명 없는 URL 저장) 예전에 올린 public 자산은 링크를 아는 사람이 열 수 있으니, 필요하면 Cloudinary 콘솔에서 직접 정리해 줘.
 
 푸시를 쓰려면 VAPID 키가 실제로 설정되어 있어야 해. 키가 없다면 `npx web-push generate-vapid-keys`로 생성하고 Render 환경변수에 등록해.
 

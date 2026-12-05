@@ -11,7 +11,10 @@
       document.body.innerHTML = '<p style="padding:2rem;font-family:sans-serif">앱 스크립트를 불러오지 못했어. 새로고침 해줘.</p>';
     });
   }
-  load("/media-preview.js", loadApp, loadApp);
+  function loadMedia() {
+    load("/media-preview.js", loadApp, loadApp);
+  }
+  load("/pow.js", loadMedia, loadMedia);
   function loadScreenCall() {
     load("/screen-call.js");
   }

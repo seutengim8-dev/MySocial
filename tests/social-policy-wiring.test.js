@@ -12,7 +12,7 @@ const gradle = fs.readFileSync(path.join(root, "android", "app", "build.gradle")
 
 test("server installs process-level rejection handlers and keeps push cleanup errors contained", () => {
   assert.match(server, /process\.on\("unhandledRejection"/);
-  assert.match(server, /process\.on\("uncaughtException"/);
+  assert.match(server, /process\.on\("uncaughtException"[^\n]*process\.exit\(1\)/);
   assert.match(server, /Web Push 정리 실패/);
   assert.match(server, /FCM 정리 실패/);
   assert.match(server, /await adminAudit\(q\.user,"report_status_changed"/);
@@ -36,14 +36,23 @@ test("group creation sends invitations instead of forcing membership", () => {
   assert.match(server, /그룹을 만든 사람만 초대할 수 있어/);
 });
 
-test("registration collects a real birth date and rejects under-14 accounts", () => {
+test("registration checks age but does not store the birth date", () => {
   assert.match(server, /const birthDate=clean\(q\.body\.birthDate,10\),age=ageOn\(birthDate\)/);
   assert.match(server, /if\(age<14\)return s\.status\(400\).*만 14세 이상/);
-  assert.match(server, /birth_date:c\.birth_date/);
+  assert.doesNotMatch(server, /birth_date:c\.birth_date/);
+  assert.doesNotMatch(server, /birth_date:birthDate/);
+  assert.match(server, /생년월일 자체는 저장하지 않는다/);
   assert.doesNotMatch(server, /over14!==true/);
   assert.match(html, /id="birthDate" type="date"/);
   assert.doesNotMatch(html, /id="agreeAge"/);
   assert.match(client, /birthDate:\$\("birthDate"\)\.value/);
+});
+
+test("friend removal works from either side", () => {
+  assert.match(server, /app\.delete\("\/api\/friends\/:fid"/);
+  assert.match(server, /x\.from===q\.user\.id\|\|x\.to===q\.user\.id/);
+  assert.match(html, /id="unfriendBtn"/);
+  assert.match(client, /\/api\/friends\/"\+f\.id,\{method:"DELETE"\}/);
 });
 
 test("client shows group invitations and gates chat behind friendship", () => {
