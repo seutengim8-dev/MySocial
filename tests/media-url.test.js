@@ -51,4 +51,9 @@ test("authenticated 자산만 서명하고 중첩된 응답도 바꾼다", () =>
   assert.equal(deep.messages[0].file.url, signed);
   assert.equal(deep.messages[0].file.name, "a.jpg");
   assert.equal(deep.ok, true);
+
+  const when = new Date("2026-01-02T03:04:05.000Z");
+  const kept = signer.signDeep({ at: when, list: [when] });
+  assert.equal(kept.at, when);
+  assert.equal(kept.list[0], when);
 });
