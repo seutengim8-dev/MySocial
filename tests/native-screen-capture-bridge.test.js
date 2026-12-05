@@ -24,6 +24,7 @@ test("native screen capture bridge adapts Capacitor's low-level native APIs", as
   const calls = [];
   const capacitor = {
     isNativePlatform: () => true,
+    isPluginAvailable: () => false,
     nativePromise: async (...args) => {
       calls.push(["nativePromise", ...args]);
     },

@@ -36,8 +36,14 @@
             return;
           }
           anchor.classList.add("preview-failed");
-          image.replaceWith(document.createTextNode("사진을 불러오지 못했어."));
-        }, { once: true });
+          anchor.querySelector("img")?.remove();
+          if (!anchor.querySelector(".preview-failed-text")) {
+            const text = root.document.createElement("span");
+            text.className = "preview-failed-text";
+            text.textContent = "사진을 불러오지 못했어.";
+            anchor.appendChild(text);
+          }
+        });
       }
       anchor.addEventListener("click", (event) => {
         event.preventDefault();
