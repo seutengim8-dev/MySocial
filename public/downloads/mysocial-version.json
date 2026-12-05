@@ -1,9 +1,9 @@
 {
-  "versionCode": 3,
-  "versionName": "4.7.1",
+  "versionCode": 4,
+  "versionName": "4.7.2",
   "url": "/downloads/mysocial.apk",
-  "sha256": "5c27e16c5c3c402c8ccb88f8954aa5ec150c209a467e3716bdecf7a0444cdfa6",
+  "sha256": "72274b79ac3ba59ae650edc032e8e6b25d06631974967a46c74348a13be00430",
   "size": 3665257,
-  "notes": "앱 안에서 바로 업데이트",
-  "publishedAt": "2026-12-05T12:39:37.003Z"
+  "notes": "다른 앱 설치 권한 없이 Chrome에서 설치",
+  "publishedAt": "2026-12-05T12:48:08.427Z"
 }

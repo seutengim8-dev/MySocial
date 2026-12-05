@@ -47,12 +47,18 @@ test("server exposes the public app version endpoint and the client loads the up
     path.join(root, "android", "app", "src", "main", "java", "com", "seutengim8", "mysocial", "MySocialUpdaterPlugin.java"),
     "utf8"
   );
+  const manifest = fs.readFileSync(
+    path.join(root, "android", "app", "src", "main", "AndroidManifest.xml"),
+    "utf8"
+  );
 
   assert.match(server, /app\.get\("\/api\/app-version"/);
   assert.match(loader, /load\("\/app-update\.js"\)/);
   assert.match(updater, /\/api\/app-version/);
   assert.match(updater, /getPlatform/);
-  assert.match(updater, /downloadAndInstall/);
-  assert.match(plugin, /canRequestPackageInstalls/);
-  assert.match(plugin, /ACTION_VIEW/);
+  assert.match(updater, /\/download\.html/);
+  assert.doesNotMatch(updater, /downloadAndInstall/);
+  assert.match(plugin, /getInfo/);
+  assert.doesNotMatch(plugin, /canRequestPackageInstalls|ACTION_VIEW|FileProvider/);
+  assert.doesNotMatch(manifest, /REQUEST_INSTALL_PACKAGES/);
 });
