@@ -69,6 +69,19 @@ test("switching back to a conversation repaints it even with cached messages", (
   assert.match(client, /if\(lastPaintKey===key&&lastPaintSignatures\.get\(key\)===paintSignature\)return/);
 });
 
+test("polling is tiered and pauses while the tab is hidden", () => {
+  assert.match(client, /if\(document\.visibilityState==="hidden"\)return/);
+  assert.match(client, /pollTick%4===1/);
+  assert.match(client, /pollTick%6===1/);
+  assert.match(client, /addEventListener\("visibilitychange"/);
+});
+
+test("keep-alive workflow pings the health endpoint without touching the database", () => {
+  const keepalive = fs.readFileSync(path.join(root, ".github", "workflows", "keepalive.yml"), "utf8");
+  assert.match(keepalive, /cron:\s*"\*\/5 \* \* \* \*"/);
+  assert.match(keepalive, /https:\/\/themysocialkorea\.com\/api\/health/);
+});
+
 test("Android CI builds a release APK with the published signing key", () => {
   assert.match(workflow, /assembleRelease/);
   assert.doesNotMatch(workflow, /assembleDebug/);

@@ -31,21 +31,29 @@ async function registerNativePush(){
  }catch(e){console.warn('Native push 초기화 실패:',e.message)}
 }
 function enter(){ if("serviceWorker"in navigator){navigator.serviceWorker.register("/sw.js").then(()=>syncExistingPush()).catch(()=>{});} registerNativePush(); $("authView").classList.add("hidden");$("appView").classList.remove("hidden");$("topName").textContent=me.display_name;$("meName").textContent=me.display_name;$("adminBtn").classList.toggle("hidden",me.role!=="admin");syncApp();clearInterval(poll);poll=setInterval(syncApp,2500)}
+// 2.5초마다 모든 것을 다시 받아오면 무료 인스턴스(0.1 CPU)가 금방 막힌다.
+// 대화/수신 전화는 2.5초, 목록은 10초, 접속 신호는 15초로 나눈다.
+let pollTick=0;
 async function syncApp(){
+ if(document.visibilityState==="hidden")return;
  if(pollBusy)return;
  pollBusy=true;
+ pollTick++;
+ const slow=pollTick%4===1,beat=pollTick%6===1;
  const runTask=async(label,task)=>{try{await task()}catch(e){console.warn(label,e.message)}};
  const loadActiveChat=()=>active?loadDM(true):activeGroup?loadGroupMessages(true):$("chatTitle").textContent==="나와의 채팅"?loadSelfNotes(true):Promise.resolve();
  try{
-  await Promise.all([
-   runTask("목록 갱신 실패:",refresh),
+  const tasks=[
    runTask("대화 갱신 실패:",loadActiveChat),
-   runTask("상태 갱신 실패:",heartbeat),
    runTask("통화 알림 갱신 실패:",checkCallInbox),
    runTask("통화 상태 갱신 실패:",syncCall)
-  ]);
+  ];
+  if(slow)tasks.push(runTask("목록 갱신 실패:",refresh));
+  if(beat)tasks.push(runTask("상태 갱신 실패:",heartbeat));
+  await Promise.all(tasks);
  }finally{pollBusy=false}
 }
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){pollTick=0;syncApp()}});
 async function refresh(){try{let g=await api("/api/groups");groups=g.groups;groupInvites=g.invites||[];renderUsers();renderGroups();renderGroupInvites();await renderRecent()}catch{}}
 async function login(){$("signupExtra").classList.add("hidden");try{const d=await api("/api/login",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value})});if(d.user){me=d.user;enter();return}if(d.requiresEmailVerification){$("otpBox").classList.remove("hidden");$("authMsg").textContent=d.message||"인증번호를 보냈어.";$("otpCode").value="";$("otpCode").focus()}}catch(e){$("authMsg").textContent=e.message}}
 $("signIn").onclick=login;

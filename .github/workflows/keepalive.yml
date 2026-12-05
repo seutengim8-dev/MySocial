@@ -1,0 +1,33 @@
+name: keep-alive
+
+# Render 무료 인스턴스는 15분 무요청 시 꺼지고 다시 켜지는 데 1분쯤 걸린다.
+# 5분마다 /api/health만 호출해서 콜드스타트를 없앤다. (공개 저장소라 Actions 분은 무료)
+# /api/health는 DB를 건드리지 않으므로 Neon은 5분 유휴 후 그대로 잠든다.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wake the free Render instance
+        run: |
+          for attempt in 1 2 3; do
+            code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 90 https://themysocialkorea.com/api/health || true)
+            echo "attempt $attempt: $code"
+            if [ "$code" = "200" ]; then
+              exit 0
+            fi
+            sleep 10
+          done
+          # 배포 중 등 일시적 실패는 다음 실행에서 다시 시도한다.
+          echo "keep-alive ping failed; the next run retries"
