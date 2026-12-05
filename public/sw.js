@@ -28,6 +28,8 @@ self.addEventListener("activate", event => {
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
+  // APK 다운로드는 서비스워커가 건드리지 않는다. (큰 파일이 "/" 캐시를 덮어쓰는 것 방지)
+  if (url.origin === self.location.origin && url.pathname.startsWith("/downloads/")) return;
   if (url.origin === self.location.origin &&
       (url.pathname === "/api" || url.pathname.startsWith("/api/"))) {
     event.respondWith(fetch(event.request, { cache: "no-store" }));
