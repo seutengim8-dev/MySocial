@@ -1,19 +1,13 @@
 "use strict";
 /*
- * MySocial 저장소 계층 (4.6)
+ * MySocial 저장소 계층
  *
- * 예전: 컬렉션 전체를 JSON 한 덩어리로 mysocial_data 테이블에 통째로 덮어씀.
- * 지금: 컬렉션마다 진짜 테이블(ms_*)이 있고, 바뀐 행만 INSERT/UPDATE/DELETE 한다.
- *
- * - server.js 의 핸들러는 그대로 db.users, db.messages ... 배열을 쓰고 save("messages")를 부른다.
- * - save()는 마지막으로 저장한 상태와 비교해서 "바뀐 행"만 DB에 쓴다. (전체 덮어쓰기 없음)
- * - presence(접속 신호)와 calls(통화 신호)는 일시적인 데이터라서 DB에 저장하지 않는다.
- * - 처음 시작할 때 예전 mysocial_data 의 내용을 새 테이블로 한 번만 옮긴다. (예전 테이블은 그대로 남겨둠)
- *
- * save() 동작:
- * - 같은 컬렉션에 대한 쓰기는 큐로 직렬화된다.
- * - 실패 시 반환된 Promise는 reject 된다 (호출자가 await 해서 에러를 알 수 있음).
- * - 큐 자체는 다음 쓰기를 계속 받는다 (한 번 실패했다고 이후 저장이 막히지 않음).
+ * - 컬렉션마다 진짜 테이블(ms_*)이 있고, save()는 마지막 저장 이후 실제로 바뀐 행만 쓴다.
+ * - 메시지/그룹 메시지는 양이 가장 많아서 메모리에 올리지 않고 SQL에서 직접 읽고 쓴다.
+ *   (db.messages / db.groupMessages 는 빈 배열이며, 서버는 lib/message-store.js 를 쓴다.)
+ * - 나머지 컬렉션은 기존 코드 호환을 위해 메모리에 두되, 객체/배열 변경을 프록시로 추적한다.
+ *   그래서 메시지가 아닌 저장에서도 전체 컬렉션을 다시 직렬화하지 않는다.
+ * - presence/calls 는 일시 데이터라서 DB에 저장하지 않는다.
  */
 const fs = require("fs"), path = require("path");
 const { databasePoolConfig, resolveDatabaseSslMode } = require("./lib/database-ssl");
@@ -63,16 +57,21 @@ const SPECS = {
     ["target", "target", "text"], ["details", "details", "json", {}], ["created_at", "created_at", "ts"]] },
 };
 const PERSISTED = Object.keys(SPECS);
-const VOLATILE = new Set(["presence", "calls"]); // 저장하지 않는 일시 데이터
+// 메시지류는 SQL 전용. (파일 저장 모드에서는 기존처럼 JSON에 보관한다)
+const REMOTE_KEYS = new Set(["messages", "groupMessages"]);
+const VOLATILE = new Set(["presence", "calls"]);
 const KEYS = [...PERSISTED, "presence", "calls"];
 
 const INDEXES = [
   'CREATE INDEX IF NOT EXISTS ms_messages_pair_idx ON ms_messages (from_user, to_user, seq)',
   'CREATE INDEX IF NOT EXISTS ms_messages_to_idx ON ms_messages (to_user, seq)',
+  'CREATE INDEX IF NOT EXISTS ms_messages_from_idx ON ms_messages (from_user, seq)',
+  'CREATE INDEX IF NOT EXISTS ms_messages_file_url_idx ON ms_messages ((file->>\'url\'))',
   'CREATE INDEX IF NOT EXISTS ms_friends_from_idx ON ms_friends (from_user)',
   'CREATE INDEX IF NOT EXISTS ms_friends_to_idx ON ms_friends (to_user)',
   'CREATE INDEX IF NOT EXISTS ms_groups_members_idx ON ms_groups USING GIN (members)',
   'CREATE INDEX IF NOT EXISTS ms_group_messages_group_idx ON ms_group_messages (group_id, seq)',
+  'CREATE INDEX IF NOT EXISTS ms_group_messages_sender_idx ON ms_group_messages (sender)',
   'CREATE INDEX IF NOT EXISTS ms_reports_status_idx ON ms_reports (status)',
   'CREATE INDEX IF NOT EXISTS ms_reels_user_idx ON ms_reels (user_id)',
   'CREATE INDEX IF NOT EXISTS ms_self_messages_user_idx ON ms_self_messages (user_id)',
@@ -186,10 +185,189 @@ function dedupeLegacyUsers(spec, rows, log) {
   return moved;
 }
 
+// ---- 변경 추적 ----------------------------------------------------------
+// db.users 같은 배열을 프록시로 감싸서, 행이나 중첩 값이 바뀌면 그 행만 dirty 로 표시한다.
+// 전체 배열을 매번 JSON.stringify/toRow 하지 않기 위한 장치다.
+function createTracker(k, spec, db, getRaw) {
+  const state = {
+    dirty: new Set(), removed: new Set(), versions: new WeakMap(), version: 0,
+    structureDirty: false, arr: null, entries: new Map(), saves: 0,
+  };
+  const rawOf = new WeakMap(), proxyOf = new WeakMap();
+  const unwrap = v => (v && typeof v === "object" && rawOf.has(v)) ? rawOf.get(v) : v;
+  const bump = root => {
+    state.version++;
+    state.dirty.add(root);
+    state.removed.delete(root);
+    state.versions.set(root, (state.versions.get(root) || 0) + 1);
+  };
+  const bumpRemoved = root => {
+    state.version++;
+    state.removed.add(root);
+    state.dirty.delete(root);
+    state.versions.set(root, (state.versions.get(root) || 0) + 1);
+  };
+
+  function wrap(value, root, topLevel) {
+    if (value === null || typeof value !== "object") return value;
+    const raw = unwrap(value);
+    const cached = proxyOf.get(raw);
+    if (cached) return cached;
+    const isArray = Array.isArray(raw);
+    const handler = isArray ? arrayHandler(raw, root, topLevel) : objectHandler(raw, root);
+    const p = new Proxy(raw, handler);
+    rawOf.set(p, raw);
+    proxyOf.set(raw, p);
+    return p;
+  }
+  function objectHandler(target, root) {
+    return {
+      get(t, prop, receiver) {
+        const v = Reflect.get(t, prop, receiver);
+        if (v instanceof Date || Buffer.isBuffer(v)) return v;
+        return wrap(v, root, false);
+      },
+      set(t, prop, value) {
+        const v = unwrap(value);
+        if (Object.is(t[prop], v)) return true;
+        t[prop] = v;
+        bump(root);
+        return true;
+      },
+      deleteProperty(t, prop) {
+        const had = Object.prototype.hasOwnProperty.call(t, prop);
+        const ok = Reflect.deleteProperty(t, prop);
+        if (had) bump(root);
+        return ok;
+      },
+    };
+  }
+  function arrayHandler(target, root, topLevel) {
+    const markDirty = items => {
+      if (topLevel) for (const item of items) bump(unwrap(item));
+      else bump(root);
+    };
+    const markRemoved = items => {
+      if (topLevel) for (const item of items) bumpRemoved(unwrap(item));
+      else bump(root);
+    };
+    return {
+      get(t, prop, receiver) {
+        if (prop === "push") return (...items) => {
+          const vals = items.map(unwrap);
+          const n = t.push(...vals);
+          markDirty(vals);
+          return n;
+        };
+        if (prop === "unshift") return (...items) => {
+          const vals = items.map(unwrap);
+          const n = t.unshift(...vals);
+          markDirty(vals);
+          return n;
+        };
+        if (prop === "pop") return () => {
+          const v = t.pop();
+          if (v !== undefined) markRemoved([v]);
+          return v;
+        };
+        if (prop === "shift") return () => {
+          const v = t.shift();
+          if (v !== undefined) markRemoved([v]);
+          return v;
+        };
+        if (prop === "splice") return (...args) => {
+          const normalized = args.map((v, i) => i >= 2 ? unwrap(v) : v);
+          const removed = t.splice(...normalized);
+          markRemoved(removed);
+          markDirty(normalized.slice(2));
+          return removed;
+        };
+        if (prop === "length") return t.length;
+        const v = Reflect.get(t, prop, receiver);
+        if (typeof v === "function") return v.bind(receiver);
+        if (prop === "sort" || prop === "reverse") return () => { const r = Array.prototype[prop].call(t); return r; };
+        return wrap(v, topLevel ? unwrap(v) : root, false);
+      },
+      set(t, prop, value) {
+        if (prop === "length") {
+          const old = t.length, v = Number(value) >>> 0;
+          if (v < old) markRemoved(t.slice(v));
+          t.length = v;
+          if (v !== old) state.structureDirty = true;
+          return true;
+        }
+        const old = t[prop], v = unwrap(value);
+        if (prop === "0" || /^\d+$/.test(String(prop))) {
+          if (old !== undefined) markRemoved([old]);
+          t[prop] = v;
+          markDirty([v]);
+          return true;
+        }
+        if (Object.is(old, v)) return true;
+        t[prop] = v;
+        if (root) bump(root);
+        return true;
+      },
+      deleteProperty(t, prop) {
+        const old = t[prop];
+        const ok = Reflect.deleteProperty(t, prop);
+        if (old !== undefined) markRemoved([old]);
+        return ok;
+      },
+    };
+  }
+
+  function wrapArray(arr) {
+    if (!state.arr || state.arr !== arr) {
+      const raw = Array.from(arr, unwrap);
+      state.arr = new Proxy(raw, arrayHandler(raw, null, true));
+    }
+    return state.arr;
+  }
+
+  function snapshot() {
+    const m = new Map();
+    for (const obj of db[k]) {
+      const raw = unwrap(obj);
+      if (!raw || typeof raw !== "object") continue;
+      const vals = toRow(spec, raw), pk = pkValues(spec, vals);
+      if (pk.some(v => v == null)) continue;
+      m.set(pk.join("\u0001"), { h: JSON.stringify(vals), pk, vals });
+    }
+    return m;
+  }
+
+  function captureDirty() {
+    const map = new Map();
+    for (const raw of state.dirty) map.set(raw, state.versions.get(raw) || 0);
+    return map;
+  }
+  function captureRemoved() {
+    const map = new Map();
+    for (const raw of state.removed) map.set(raw, state.versions.get(raw) || 0);
+    return map;
+  }
+
+  function rowsFrom(roots) {
+    const out = [];
+    for (const raw of roots) {
+      if (!raw || typeof raw !== "object") continue;
+      const vals = toRow(spec, raw), pk = pkValues(spec, vals);
+      if (pk.some(v => v == null)) continue;
+      out.push({ key: pk.join("\u0001"), pk, vals });
+    }
+    return out;
+  }
+
+  return { state, wrapArray, snapshot, captureDirty, captureRemoved, rowsFrom, unwrap };
+}
+
 function createStorage({ pool, dataDir, log = console }) {
   const db = {}; for (const k of KEYS) db[k] = [];
-  const queues = {}, snaps = {};
-  for (const k of PERSISTED) snaps[k] = new Map();
+  const remote = pool ? REMOTE_KEYS : new Set();
+  const localKeys = PERSISTED.filter(k => !remote.has(k));
+  const queues = {}, trackers = {};
+  for (const k of localKeys) trackers[k] = createTracker(k, SPECS[k], db, null);
 
   // ---- 파일 저장 모드 (DATABASE_URL 이 없을 때: 내 컴퓨터에서 테스트용) ----
   if (!pool) {
@@ -199,25 +377,21 @@ function createStorage({ pool, dataDir, log = console }) {
       if (!fs.existsSync(f)) fs.writeFileSync(f, "[]");
       db[k] = JSON.parse(fs.readFileSync(f, "utf8"));
     }
+    for (const k of localKeys) db[k] = trackers[k].wrapArray(db[k]);
   }
 
-  function snapshotOf(k) {
-    const spec = SPECS[k], m = new Map();
-    for (const obj of db[k]) {
-      if (!obj || typeof obj !== "object") continue;
-      const vals = toRow(spec, obj), pk = pkValues(spec, vals);
-      if (pk.some(v => v == null)) continue;
-      m.set(pk.join("\u0001"), { h: JSON.stringify(vals), pk, vals });
-    }
-    return m;
-  }
-
-  // 마지막으로 저장한 상태와 지금 배열을 비교해서 바뀐 행만 DB에 쓴다.
-  async function syncCollection(k) {
-    const spec = SPECS[k], prev = snaps[k], next = snapshotOf(k), up = [], del = [];
+  async function fullSync(k, tracker) {
+    const spec = SPECS[k], state = tracker.state;
+    const prev = state.entries, next = tracker.snapshot(), up = [], del = [];
+    const versionAtStart = state.version, dirtyAtStart = tracker.captureDirty(), removedAtStart = tracker.captureRemoved();
     for (const [key, e] of next) { const p = prev.get(key); if (!p || p.h !== e.h) up.push(e.vals); }
     for (const [key, e] of prev) if (!next.has(key)) del.push(e.pk);
-    if (!up.length && !del.length) return;
+    if (!up.length && !del.length) {
+      state.entries = next;
+      state.structureDirty = false;
+      if (state.version === versionAtStart) { state.dirty.clear(); state.removed.clear(); }
+      return;
+    }
     const c = await pool.connect();
     try {
       await c.query("BEGIN");
@@ -228,7 +402,57 @@ function createStorage({ pool, dataDir, log = console }) {
       try { await c.query("ROLLBACK"); } catch {}
       throw e;
     } finally { c.release(); }
-    snaps[k] = next; // 성공했을 때만 기준 상태를 갱신 -> 실패하면 다음 save에서 다시 시도된다
+    state.entries = next;
+    // 저장 중에 또 바뀐 행은 다음 save 에서 다시 쓴다.
+    for (const [raw, version] of dirtyAtStart) if ((state.versions.get(raw) || 0) === version) state.dirty.delete(raw);
+    for (const [raw, version] of removedAtStart) if ((state.versions.get(raw) || 0) === version) state.removed.delete(raw);
+    if (state.version === versionAtStart) state.structureDirty = false;
+  }
+
+  async function incrementalSync(k, tracker) {
+    const spec = SPECS[k], state = tracker.state;
+    const dirtyAtStart = tracker.captureDirty(), removedAtStart = tracker.captureRemoved();
+    const versionAtStart = state.version;
+    const upEntries = tracker.rowsFrom(dirtyAtStart.keys());
+    const upKeys = new Set(upEntries.map(e => e.key));
+    const del = tracker.rowsFrom(removedAtStart.keys()).filter(e => !upKeys.has(e.key)).map(e => e.pk);
+    if (!upEntries.length && !del.length) return; // 키가 아직 없는 행 등은 다음 저장 때 다시 시도
+    const c = await pool.connect();
+    try {
+      await c.query("BEGIN");
+      if (upEntries.length) await upsertRows(c, spec, upEntries.map(e => e.vals));
+      if (del.length) await deleteRows(c, spec, del);
+      await c.query("COMMIT");
+    } catch (e) {
+      try { await c.query("ROLLBACK"); } catch {}
+      throw e;
+    } finally { c.release(); }
+    for (const e of upEntries) state.entries.set(e.key, { h: JSON.stringify(e.vals), pk: e.pk, vals: e.vals });
+    for (const e of tracker.rowsFrom(removedAtStart.keys())) if (!upKeys.has(e.key)) state.entries.delete(e.key);
+    for (const [raw, version] of dirtyAtStart) if ((state.versions.get(raw) || 0) === version) state.dirty.delete(raw);
+    for (const [raw, version] of removedAtStart) if ((state.versions.get(raw) || 0) === version) state.removed.delete(raw);
+    if (state.version === versionAtStart) state.structureDirty = false;
+    state.saves++;
+    // 프록시 밖에서 원본 객체를 직접 고친 경우까지 잡기 위해 아주 가끔 전체 비교를 한다.
+    if (state.saves % 500 === 0) state.structureDirty = true;
+  }
+
+  async function syncCollection(k) {
+    const tracker = trackers[k];
+    if (!tracker) return;
+    try {
+      if (db[k] !== tracker.state.arr || tracker.state.structureDirty) {
+        const wrapped = tracker.wrapArray(db[k]);
+        db[k] = wrapped;
+        await fullSync(k, tracker);
+      } else {
+        await incrementalSync(k, tracker);
+      }
+    } catch (e) {
+      // 저장이 실패했으면 다음 저장에서 전체 비교로 다시 시도한다(부분 저장 상태를 믿지 않는다).
+      tracker.state.structureDirty = true;
+      throw e;
+    }
   }
 
   /**
@@ -238,7 +462,7 @@ function createStorage({ pool, dataDir, log = console }) {
    * - 내부 큐는 다음 쓰기를 계속 받음
    */
   const save = k => {
-    if (VOLATILE.has(k)) return Promise.resolve();
+    if (VOLATILE.has(k) || remote.has(k) || !SPECS[k]) return Promise.resolve();
     if (!pool) {
       try {
         fs.writeFileSync(path.join(dataDir, k + ".json"), JSON.stringify(db[k], null, 2));
@@ -249,16 +473,12 @@ function createStorage({ pool, dataDir, log = console }) {
       }
     }
     const prev = queues[k] || Promise.resolve();
-    // 이전 작업이 실패해도 다음 작업은 실행
     const next = prev.catch(() => {}).then(() => syncCollection(k));
-    // 큐 체인은 에러를 흡수해서 이후 저장이 막히지 않게 함
     queues[k] = next.catch(err => {
       log.error("DB 저장 실패:", k, err && err.message ? err.message : err);
     });
-    // 호출자에게는 실제 성공/실패를 그대로 전달
     return next;
   };
-  // 서버가 꺼지기 전에 아직 끝나지 않은 저장을 마무리한다.
   const flushAll = () => Promise.all(Object.values(queues));
 
   async function ensureSchema(c) {
@@ -304,12 +524,18 @@ function createStorage({ pool, dataDir, log = console }) {
   }
 
   async function loadAll() {
-    for (const k of PERSISTED) {
+    for (const k of localKeys) {
       const spec = SPECS[k];
       const r = await pool.query(`SELECT * FROM ${q(spec.table)} ORDER BY "seq" ${spec.desc ? "DESC" : "ASC"}`);
-      db[k] = r.rows.map(row => fromRow(spec, row));
-      snaps[k] = snapshotOf(k);
+      trackers[k].state.entries = new Map();
+      const rows = r.rows.map(row => fromRow(spec, row));
+      db[k] = trackers[k].wrapArray(rows);
+      trackers[k].state.entries = trackers[k].snapshot();
+      trackers[k].state.dirty.clear();
+      trackers[k].state.removed.clear();
+      trackers[k].state.structureDirty = false;
     }
+    for (const k of remote) db[k] = [];
   }
 
   async function initStorage() {
@@ -324,7 +550,7 @@ function createStorage({ pool, dataDir, log = console }) {
     await loadAll();
   }
 
-  return { db, keys: KEYS, save, flushAll, initStorage, pool, _t: { SPECS, toRow, fromRow, createTableSql, syncCollection, snapshotOf } };
+  return { db, keys: KEYS, save, flushAll, initStorage, reload: loadAll, pool, remoteKeys: remote, _t: { SPECS, toRow, fromRow, createTableSql, syncCollection, snapshotOf: k => trackers[k] && trackers[k].snapshot() } };
 }
 
 let pool = null;
@@ -333,4 +559,4 @@ if (process.env.DATABASE_URL) {
   const sslMode = resolveDatabaseSslMode(process.env.DATABASE_SSL, process.env.RENDER === "true");
   pool = new Pool({ ...databasePoolConfig(process.env.DATABASE_URL, sslMode, process.env.DATABASE_SSL_CA), max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 });
 }
-module.exports = { ...createStorage({ pool, dataDir: path.join(__dirname, "data") }), createStorage };
+module.exports = { ...createStorage({ pool, dataDir: path.join(__dirname, "data") }), createStorage, SPECS, toRow, fromRow, REMOTE_KEYS };

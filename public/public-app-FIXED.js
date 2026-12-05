@@ -49,10 +49,30 @@ async function syncApp(){
 async function refresh(){try{let g=await api("/api/groups");groups=g.groups;groupInvites=g.invites||[];renderUsers();renderGroups();renderGroupInvites();await renderRecent()}catch{}}
 async function login(){$("signupExtra").classList.add("hidden");try{const d=await api("/api/login",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value})});if(d.user){me=d.user;enter();return}if(d.requiresEmailVerification){$("otpBox").classList.remove("hidden");$("authMsg").textContent=d.message||"인증번호를 보냈어.";$("otpCode").value="";$("otpCode").focus()}}catch(e){$("authMsg").textContent=e.message}}
 $("signIn").onclick=login;
+let tsWidgetId=null,tsToken="",tsEnabled=false;
+function resetTurnstile(){tsToken="";if(window.turnstile&&tsWidgetId!==null){try{window.turnstile.reset(tsWidgetId)}catch{}}}
+async function setupTurnstile(){
+ if(tsWidgetId!==null||tsEnabled)return;
+ try{
+  const c=await api("/api/auth/config");
+  const key=c.turnstileSiteKey;if(!key)return;
+  tsEnabled=true;$("turnstileBox").classList.remove("hidden");
+  const render=()=>{if(window.turnstile&&tsWidgetId===null)tsWidgetId=window.turnstile.render("#turnstileBox",{sitekey:key,callback:t=>{tsToken=t},expired:()=>{tsToken=""}})};
+  if(window.turnstile)return render();
+  const s=document.createElement("script");s.src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";s.async=true;s.onload=render;document.head.appendChild(s);
+ }catch(e){console.warn("보안 확인 설정 실패:",e.message)}
+}
 $("signUp").onclick=async()=>{
- if($("signupExtra").classList.contains("hidden")){$("otpBox").classList.add("hidden");$("signupExtra").classList.remove("hidden");$("authMsg").textContent="표시 이름을 정하고 동의 항목을 확인한 뒤 다시 눌러줘.";return}
+ if($("signupExtra").classList.contains("hidden")){$("otpBox").classList.add("hidden");$("signupExtra").classList.remove("hidden");$("authMsg").textContent="표시 이름을 정하고 동의 항목을 확인한 뒤 다시 눌러줘.";setupTurnstile();return}
  if(!$("birthDate").value||!$("agreeTerms").checked){$("authMsg").textContent="생년월일과 필수 동의 항목을 확인해 줘.";return}
- try{me=(await api("/api/register",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value,displayName:$("displayName").value,birthDate:$("birthDate").value,agreeTerms:true})})).user;enter()}catch(e){$("authMsg").textContent=e.message}
+ if(tsEnabled&&!tsToken){$("authMsg").textContent="보안 확인을 마친 뒤 다시 눌러 줘.";return}
+ try{
+  const d=await api("/api/register",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value,displayName:$("displayName").value,birthDate:$("birthDate").value,agreeTerms:true,turnstileToken:tsToken||undefined})});
+  if(d.user){me=d.user;enter();return}
+  $("signupExtra").classList.add("hidden");$("otpBox").classList.remove("hidden");
+  $("authMsg").textContent=d.message||"입력한 이메일로 안내 메일을 보냈어. 메일 내용을 확인해 줘.";
+  $("otpCode").value="";$("otpCode").focus();
+ }catch(e){$("authMsg").textContent=e.message;resetTurnstile()}
 };
 {const latestBirth=new Date();latestBirth.setUTCFullYear(latestBirth.getUTCFullYear()-14);$("birthDate").max=latestBirth.toISOString().slice(0,10)}
 $("otpVerify").onclick=async()=>{try{me=(await api("/api/login/verify",{method:"POST",body:JSON.stringify({code:$("otpCode").value.trim()})})).user;enter()}catch(e){$("authMsg").textContent=e.message}};

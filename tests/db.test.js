@@ -89,27 +89,37 @@ test("save: 배열에서 빠진 행은 DELETE 된다", async () => {
 test("save: DB 오류면 reject 되고 ROLLBACK 한 뒤, 다음 save 에서 다시 시도된다", async () => {
   const pool = fakePool();
   const { db, save } = createStorage({ pool, dataDir: "unused", log: quiet });
-  db.users.push({ id: "u1", email: "a@b.c" });
+  db.selfMessages.push({ id: "s1", user: "u1", content: "memo" });
   pool.failOn = "INSERT";
-  await assert.rejects(save("users"), /boom/);
+  await assert.rejects(save("selfMessages"), /boom/);
   assert.ok(pool.queries.some(x => x.sql === "ROLLBACK"));
 
   pool.failOn = null;
-  await save("users");                                    // 실패했던 행이 다시 시도됨
+  await save("selfMessages");                              // 실패했던 행이 다시 시도됨
   assert.equal(pool.queries.filter(x => x.sql === "COMMIT").length, 1);
 });
 
 test("save: 한 번 실패해도 같은 컬렉션의 다음 저장이 막히지 않는다", async () => {
   const pool = fakePool();
   const { db, save } = createStorage({ pool, dataDir: "unused", log: quiet });
-  db.messages.push({ id: "m1", from: "a", to: "b", content: "hi" });
+  db.selfMessages.push({ id: "s1", user: "a", content: "memo" });
   pool.failOn = "INSERT";
   pool.failTimes = 1;                                     // 첫 번째 INSERT 만 실패
-  const first = save("messages");
-  const second = save("messages");
+  const first = save("selfMessages");
+  const second = save("selfMessages");
   await assert.rejects(first);
   await second;                                           // 두 번째는 성공해야 한다
   assert.equal(pool.queries.filter(x => x.sql === "COMMIT").length, 1);
+});
+
+test("save: 메시지는 SQL 전용이라 메모리 저장 경로가 DB에 쓰지 않는다", async () => {
+  const pool = fakePool();
+  const { db, save } = createStorage({ pool, dataDir: "unused", log: quiet });
+  db.selfMessages.push({ id: "s1", user: "u1" });
+  const before = pool.connects;
+  await save("messages");
+  assert.equal(pool.connects, before);
+  assert.equal(inserts(pool).filter(x => x.sql.includes("ms_messages")).length, 0);
 });
 
 test("save: presence/calls 는 저장하지 않는다", async () => {

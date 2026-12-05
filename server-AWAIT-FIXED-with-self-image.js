@@ -1,5 +1,5 @@
 const express=require("express"),session=require("express-session"),helmet=require("helmet"),bcrypt=require("bcryptjs"),fs=require("fs"),path=require("path"),crypto=require("crypto"),multer=require("multer"),connectPgSimple=require("connect-pg-simple"),rateLimit=require("express-rate-limit");
-const {Readable}=require("node:stream");
+const {Readable,Transform}=require("node:stream");
 const {ageOn}=require("./lib/age");
 const {areFriends,createInvites}=require("./lib/social-policy");
 // 푸시 정리/감사 로그 같은 백그라운드 작업이 실패해도 서버 전체가 죽지 않게 한다.
@@ -70,7 +70,42 @@ function sendPush(userId,payload){
 }
 fs.mkdirSync(DATA,{recursive:true});fs.mkdirSync(path.join(PUB,"uploads"),{recursive:true});
 // 저장소: 컬렉션마다 진짜 Postgres 테이블(ms_*)이 있고, 바뀐 행만 저장한다. (자세한 내용은 db.js)
-const {pool,db,keys,save,initStorage,flushAll}=require("./db");
+const {pool,db,keys,save,initStorage,flushAll,reload}=require("./db");
+const {createMessageStore}=require("./lib/message-store");
+const {createMailer}=require("./lib/mailer");
+const {createTurnstile}=require("./lib/turnstile");
+const messages=createMessageStore({pool,db,save});
+const mailer=createMailer();
+const turnstile=createTurnstile();
+let writerReady=!pool,leaseClient=null,leaseRetry=null,writerCleaned=false;
+// 쓰기 인스턴스는 한 번에 하나만. 두 서버가 각자 메모리로 같은 행을 덮어쓰는 것을 막는다.
+// 새 인스턴스는 health 200으로 대기하다가, 이전 인스턴스가 내려가 잠금을 놓으면 이어받는다.
+async function cleanupDeletedMedia(){
+  if(writerCleaned)return;
+  writerCleaned=true;
+  try{
+    const urls=await messages.cleanupDeleted();
+    for(const u of urls)if(u&&!await mediaInUse(u))destroyMedia(u);
+  }catch(e){console.error("삭제 메시지 첨부 정리 실패:",e.message)}
+}
+async function acquireWriterLease(){
+  if(writerReady||!pool)return;
+  try{
+    const c=await pool.connect();
+    const r=await c.query("SELECT pg_try_advisory_lock($1) AS ok",[7731002]);
+    if(!r.rows[0].ok){c.release();leaseRetry=setTimeout(acquireWriterLease,1000);return;}
+    // 대기하는 동안 이전 인스턴스가 바꾼 데이터를 다시 읽는다(오래된 메모리로 덮어쓰지 않도록).
+    try{await reload();}catch(e){try{await c.query("SELECT pg_advisory_unlock($1)",[7731002])}catch{}c.release();throw e;}
+    leaseClient=c;
+    c.on("error",e=>{console.error("쓰기 잠금 연결 오류:",e.message);process.exit(1)});
+    c.on("end",()=>{if(writerReady){console.error("쓰기 잠금 연결이 끊겨 프로세스를 종료해.");process.exit(1)}});
+    writerReady=true;console.log("쓰기 잠금 획득: 이 인스턴스가 요청을 처리해.");
+    cleanupDeletedMedia();
+  }catch(e){
+    console.error("쓰기 잠금 확인 실패:",e.message);
+    leaseRetry=setTimeout(acquireWriterLease,2000);
+  }
+}
 const {buildIceServers}=require("./lib/rtc-config");
 const DUMMY_HASH=bcrypt.hashSync("timing-equalizer-not-a-real-password",12);
 const id=()=>crypto.randomUUID(),now=()=>new Date().toISOString(),clean=(v,n=2000)=>typeof v==="string"?v.trim().slice(0,n):"";
@@ -80,53 +115,86 @@ if(production&&!databaseUrl)throw new Error("공개 배포에는 DATABASE_URL(Po
 const cloudinaryEnabled=!!(process.env.CLOUDINARY_CLOUD_NAME&&process.env.CLOUDINARY_API_KEY&&process.env.CLOUDINARY_API_SECRET);
 let cloudinary=null;
 if(cloudinaryEnabled){cloudinary=require("cloudinary").v2;cloudinary.config({cloud_name:process.env.CLOUDINARY_CLOUD_NAME,api_key:process.env.CLOUDINARY_API_KEY,api_secret:process.env.CLOUDINARY_API_SECRET,secure:true});}
-app.use(helmet({contentSecurityPolicy:{useDefaults:false,directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'","'unsafe-inline'"],imgSrc:["'self'","data:","blob:","https://res.cloudinary.com","https://*.cloudinary.com"],mediaSrc:["'self'","blob:","https://res.cloudinary.com","https://*.cloudinary.com"],connectSrc:["'self'"],workerSrc:["'self'"],manifestSrc:["'self'"],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"],frameAncestors:["'self'"]}}}));app.use(express.json({limit:"2mb"}));app.use(express.urlencoded({extended:false}));
+app.use(helmet({contentSecurityPolicy:{useDefaults:false,directives:{defaultSrc:["'self'"],scriptSrc:["'self'","https://challenges.cloudflare.com"],styleSrc:["'self'","'unsafe-inline'"],imgSrc:["'self'","data:","blob:","https://res.cloudinary.com","https://*.cloudinary.com"],mediaSrc:["'self'","blob:","https://res.cloudinary.com","https://*.cloudinary.com"],connectSrc:["'self'","https://challenges.cloudflare.com"],workerSrc:["'self'"],manifestSrc:["'self'"],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"],frameSrc:["https://challenges.cloudflare.com"],frameAncestors:["'self'"]}}}));app.use(express.json({limit:"2mb"}));app.use(express.urlencoded({extended:false}));
 app.set("trust proxy",1);
 // 로그인한 사용자는 로그아웃하기 전까지 유지된다. (쿠키 최대 수명 약 400일, 접속할 때마다 연장)
 const REMEMBER_MS=400*24*60*60*1000;
 const PgSession=connectPgSimple(session);
 app.use(session({name:"mysocial.sid",store:pool?new PgSession({pool,tableName:"mysocial_sessions",createTableIfMissing:true}):undefined,secret:process.env.SESSION_SECRET||"mysocial-local-only-change-this-secret-4-0",resave:false,saveUninitialized:false,rolling:true,cookie:{httpOnly:true,sameSite:"lax",secure:production,maxAge:86400000}}));
 app.use("/api",(q,s,n)=>{s.set("Cache-Control","no-store");n()});
+// 쓰기 잠금을 넘겨받기 전에는 요청을 처리하지 않는다. (두 인스턴스가 각자 메모리로 덮어쓰는 것 방지)
+app.use((q,s,n)=>{if(writerReady||q.path==="/api/health")return n();s.set("Retry-After","3");s.status(503).json({error:"서버가 새 인스턴스로 전환 중이야. 잠시 후 다시 시도해 줘."})});
 const apk=require("./lib/apk-download").createApkHandlers();
 const readLatestAppVersion=require("./lib/app-version").readLatest;
 app.get("/downloads/mysocial.apk",apk.download);app.get("/api/apk-status",apk.status);
 app.get("/api/app-version",(q,s)=>{const latest=readLatestAppVersion();if(!latest)return s.status(503).json({error:"업데이트 정보를 준비하고 있어."});s.json({latest})});
 const resolveMediaTarget=require("./lib/media-proxy").resolveTarget;
-app.get("/media",async(q,s)=>{
+// /media 는 로그인한 사용자만, 사용자별 한도 안에서만 쓴다. (익명 이미지 프록시/대역폭 소모 방지)
+const mediaLimiter=rateLimit({windowMs:5*60*1000,limit:120,keyGenerator:q=>(q.session&&q.session.uid)||q.ip,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"미디어 요청이 너무 많아. 잠시 후 다시 시도해 줘."}});
+function mediaAuth(q,s,n){const u=q.session&&q.session.uid&&db.users.find(x=>x.id===q.session.uid);if(!u||u.suspended)return s.status(401).type("text/plain").send("login required");q.mediaUser=u;n()}
+let activeMediaProxy=0;const MAX_MEDIA_PROXY=20;
+app.get("/media",mediaAuth,mediaLimiter,async(q,s)=>{
   const target=resolveMediaTarget(q.query.u,{cloudName:process.env.CLOUDINARY_CLOUD_NAME,uploadsDir:path.join(PUB,"uploads")});
   if(!target)return s.status(400).type("text/plain").send("unsupported media");
   if(target.file){
-    s.set("Cache-Control","public, max-age=86400");
+    s.set("Cache-Control","private, max-age=86400");
     return s.sendFile(target.file,e=>{if(e&&!s.headersSent)s.status(404).end();});
   }
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+  if(activeMediaProxy>=MAX_MEDIA_PROXY)return s.status(503).set("Retry-After","3").end();
+  activeMediaProxy++;
+  let released=false,streaming=false;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+  const release=()=>{if(!released){released=true;clearTimeout(timer);activeMediaProxy--;}};
+  s.on("finish",release);s.on("close",release);
   try{
     const upstream=await fetch(target.remote,{redirect:"follow",signal:controller.signal});
     const type=(upstream.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
-    if(!upstream.ok||!upstream.body||!type.startsWith("image/")){
+    const imageTypes=new Set(["image/jpeg","image/png","image/gif","image/webp","image/avif","image/heic","image/heif"]);
+    if(!upstream.ok||!upstream.body||!imageTypes.has(type)){
       console.error("media proxy 실패:",upstream.status,type||"no-type",target.remote.pathname);
       return s.status(502).end();
     }
     const size=Number(upstream.headers.get("content-length")||0);
-    if(size>25*1024*1024)return s.status(413).end();
+    if(size>15*1024*1024)return s.status(413).end();
     s.set("Content-Type",type);
-    s.set("Cache-Control","public, max-age=86400");
+    s.set("Cache-Control","private, max-age=86400");
     s.set("X-Content-Type-Options","nosniff");
-    Readable.fromWeb(upstream.body).on("error",()=>s.destroy()).pipe(s);
+    let bytes=0;
+    const cap=new Transform({transform(chunk,enc,cb){bytes+=chunk.length;cb(bytes>15*1024*1024?new Error("media too large"):null,chunk)}});
+    streaming=true;
+    Readable.fromWeb(upstream.body).on("error",()=>s.destroy()).pipe(cap).on("error",()=>s.destroy()).pipe(s);
   }catch(e){
     if(!s.headersSent)s.status(502).end();
     if(e.name!=="AbortError")console.error("media proxy 오류:",e.message);
   }finally{
-    clearTimeout(timer);
+    clearTimeout(timer);if(!streaming)release();
   }
 });
+// public/uploads 도 /media 와 같은 인증/한도를 적용한다. (정적 경로로 우회 방지)
+app.use("/uploads",mediaAuth,mediaLimiter,express.static(path.join(PUB,"uploads"),{maxAge:"1d",setHeaders:res=>res.set("Cache-Control","private, max-age=86400")}));
 app.use(express.static(PUB));
-// 업로드: 확장자/MIME이 아니라 실제 파일 내용(매직 바이트)으로 종류를 확인하고, 이름은 서버가 정한다.
+// 업로드: 파일은 메모리에 통째로 올리지 않고 임시 디스크에 받은 뒤, 앞부분(매직 바이트)만 읽어 종류를 확인한다.
+// Cloudinary로는 스트리밍하고, 로컬 모드에서는 임시 파일을 그대로 옮긴다.
 class UploadError extends Error{}
-const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:30*1024*1024,files:1}});
+class UploadBusy extends Error{}
+const uploadDir=path.join(PUB,"uploads"),uploadTmp=path.join(DATA,"upload-tmp");
+fs.mkdirSync(uploadTmp,{recursive:true});
+const uploadStorage=multer.diskStorage({
+  destination:(q,file,cb)=>cb(null,uploadTmp),
+  filename:(q,file,cb)=>cb(null,crypto.randomUUID()+path.extname(String(file.originalname||"")).slice(0,10)),
+});
+const upload=multer({storage:uploadStorage,limits:{fileSize:30*1024*1024,files:1,fields:5,fieldSize:2048}});
 const uploadKey=q=>"u:"+((q.session&&q.session.uid)||"anon");
 const uploadLimiter=rateLimit({windowMs:60*60*1000,limit:40,keyGenerator:uploadKey,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"업로드를 너무 많이 했어. 잠시 후 다시 시도해 줘."}});
+const uploadIpLimiter=rateLimit({windowMs:60*60*1000,limit:30,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"업로드 요청이 너무 많아. 잠시 후 다시 시도해 줘."}});
 const reelLimiter=rateLimit({windowMs:60*60*1000,limit:10,keyGenerator:uploadKey,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"릴스를 너무 많이 올렸어. 잠시 후 다시 시도해 줘."}});
+const MAX_UPLOADS=Math.max(1,Math.min(4,Number(process.env.UPLOAD_CONCURRENCY)||2));
+let activeUploads=0;
+async function withUploadSlot(fn){
+  if(activeUploads>=MAX_UPLOADS)throw new UploadBusy("업로드가 몰리고 있어. 잠시 후 다시 시도해 줘.");
+  activeUploads++;
+  try{return await fn()}finally{activeUploads--}
+}
 function detectUploadType(buf){
   if(!Buffer.isBuffer(buf)||buf.length<12)return null;
   if(buf[0]===0xff&&buf[1]===0xd8&&buf[2]===0xff)return{ext:".jpg",kind:"image"};
@@ -143,43 +211,57 @@ function detectUploadType(buf){
   if(buf[0]===0x1a&&buf[1]===0x45&&buf[2]===0xdf&&buf[3]===0xa3)return{ext:".webm",kind:"video"};
   return null;
 }
+async function readHeader(file,bytes=32){
+  const fh=await fs.promises.open(file,"r");
+  try{const b=Buffer.alloc(bytes);const r=await fh.read(b,0,bytes,0);return b.subarray(0,r.bytesRead)}finally{await fh.close()}
+}
 async function storeUpload(file,expectedKind){
-  const t=detectUploadType(file&&file.buffer);
-  if(!t||t.kind!==expectedKind)throw new UploadError(expectedKind==="video"?"MP4 또는 WEBM 영상만 올릴 수 있어.":"JPG, PNG, GIF, WEBP 이미지만 올릴 수 있어.");
-  if(t.ext===".heic"&&!cloudinaryEnabled)throw new UploadError("HEIC 사진은 현재 서버 설정에서 미리보기 변환이 필요해.");
-  if(t.kind==="image"&&file.buffer.length>10*1024*1024)throw new UploadError("이미지는 10MB까지 올릴 수 있어.");
-  const base=path.basename(String(file.originalname||"upload")).replace(/\.[^.]*$/,"").slice(0,60)||"upload",name=base+t.ext;
-  if(cloudinaryEnabled)return new Promise((resolve,reject)=>{
-    const options={resource_type:t.kind,folder:"mysocial"};
-    if(t.kind==="image"&&[".heic",".heix",".avif"].includes(t.ext)){
-      options.eager=[{width:1600,height:1600,crop:"limit",quality:"auto:good",fetch_format:"jpg"}];
-      options.eager_async=false;
-    }
-    const stream=cloudinary.uploader.upload_stream(options,(err,result)=>{
-      if(err)return reject(err);
-      const preview=result.eager&&result.eager[0]&&result.eager[0].secure_url;
-      resolve({url:preview||result.secure_url,name});
+  const temp=file&&file.path;
+  try{
+    if(!temp)throw new UploadError("파일을 읽지 못했어.");
+    const t=detectUploadType(await readHeader(temp));
+    if(!t||t.kind!==expectedKind)throw new UploadError(expectedKind==="video"?"MP4 또는 WEBM 영상만 올릴 수 있어.":"JPG, PNG, GIF, WEBP 이미지만 올릴 수 있어.");
+    if(t.ext===".heic"&&!cloudinaryEnabled)throw new UploadError("HEIC 사진은 현재 서버 설정에서 미리보기 변환이 필요해.");
+    if(t.kind==="image"&&file.size>10*1024*1024)throw new UploadError("이미지는 10MB까지 올릴 수 있어.");
+    const base=path.basename(String(file.originalname||"upload")).replace(/\.[^.]*$/,"").slice(0,60)||"upload",name=base+t.ext;
+    if(cloudinaryEnabled)return await new Promise((resolve,reject)=>{
+      const options={resource_type:t.kind,folder:"mysocial",timeout:120000};
+      if(t.kind==="image"&&[".heic",".heix",".avif"].includes(t.ext)){
+        options.eager=[{width:1600,height:1600,crop:"limit",quality:"auto:good",fetch_format:"jpg"}];
+        options.eager_async=false;
+      }
+      const stream=cloudinary.uploader.upload_stream(options,(err,result)=>{
+        if(err)return reject(err);
+        const preview=result.eager&&result.eager[0]&&result.eager[0].secure_url;
+        resolve({url:preview||result.secure_url,name});
+      });
+      stream.on("error",reject);
+      fs.createReadStream(temp).on("error",reject).pipe(stream);
     });
-    stream.end(file.buffer);
-  });
-  const filename=crypto.randomUUID()+t.ext;
-  await fs.promises.writeFile(path.join(PUB,"uploads",filename),file.buffer,{flag:"wx"});
-  return{url:"/uploads/"+filename,name};
+    const filename=crypto.randomUUID()+t.ext,dest=path.join(uploadDir,filename);
+    try{await fs.promises.rename(temp,dest)}
+    catch(e){if(e.code!=="EXDEV")throw e;await fs.promises.copyFile(temp,dest,fs.constants.COPYFILE_EXCL);await fs.promises.unlink(temp).catch(()=>{})}
+    return{url:"/uploads/"+filename,name};
+  }finally{await fs.promises.unlink(temp).catch(()=>{})}
 }
 const mkLimiter=(ms,n,msg)=>rateLimit({windowMs:ms,limit:n,keyGenerator:uploadKey,standardHeaders:"draft-7",legacyHeaders:false,message:{error:msg}});
 const msgLimiter=mkLimiter(60*1000,60,"메시지를 너무 빨리 보내고 있어. 잠깐 쉬었다가 해줘."),callLimiter=mkLimiter(60*1000,10,"전화를 너무 자주 걸고 있어. 잠시 후 다시 해줘."),friendLimiter=mkLimiter(60*60*1000,40,"친구 요청을 너무 많이 보냈어. 잠시 후 다시 해줘."),groupLimiter=mkLimiter(60*60*1000,10,"그룹을 너무 많이 만들었어. 잠시 후 다시 해줘."),pushLimiter=mkLimiter(60*60*1000,30,"요청이 너무 많아. 잠시 후 다시 해줘.");
 const authLimiter=rateLimit({windowMs:15*60*1000,limit:20,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"요청이 너무 많아. 잠시 후 다시 시도해 줘."}});
 const otpLimiter=rateLimit({windowMs:15*60*1000,limit:8,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"인증 요청이 너무 많아. 잠시 후 다시 시도해 줘."}});
-const emailOtpReady=!!(process.env.RESEND_API_KEY&&process.env.MAIL_FROM);
+const emailOtpReady=mailer.ready;
+const signupLimiter=rateLimit({windowMs:60*60*1000,limit:10,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"가입 시도가 너무 많아. 잠시 후 다시 시도해 줘."}});
 const adminEmails=new Set((process.env.ADMIN_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
 const reportLimiter=rateLimit({windowMs:60*60*1000,limit:20,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"신고를 너무 많이 보냈어. 잠시 후 다시 시도해 줘."}});
 const TERMS_VERSION="2026-11-29",APP_VERSION="4.7.2",CONTACT_EMAIL=(process.env.CONTACT_EMAIL||"").trim();
 if(production&&!CONTACT_EMAIL)console.warn("[경고] CONTACT_EMAIL 환경변수가 없어서 약관/개인정보 처리방침에 문의 이메일이 표시되지 않아. 공개 전에 꼭 설정해 줘.");
 if(production&&!adminEmails.size)console.warn("[경고] ADMIN_EMAILS 환경변수가 없어서 신고를 처리할 운영자 계정이 없어.");
-async function sendLoginCode(to,code){
-  if(!emailOtpReady)throw new Error("이메일 인증 발송 설정이 필요해. RESEND_API_KEY와 MAIL_FROM을 서버 환경변수에 등록해 줘.");
-  const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":"Bearer "+process.env.RESEND_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({from:process.env.MAIL_FROM,to:[to],subject:"MySocial 로그인 인증번호",html:`<div style="font-family:Arial,sans-serif"><h2>MySocial 로그인 인증</h2><p>아래 인증번호를 입력해 줘.</p><p style="font-size:30px;font-weight:bold;letter-spacing:8px">${code}</p><p>인증번호는 5분 동안 유효해. 본인이 요청하지 않았다면 이 메일을 무시해 줘.</p></div>`})});
-  if(!response.ok){const detail=await response.text().catch(()=> "");console.error("인증 메일 발송 실패:",response.status,detail.slice(0,500));throw new Error("인증 메일을 보내지 못했어. 이메일 발송 설정을 확인해 줘.");}
+async function sendLoginCode(to,code,kind="login"){
+  if(!emailOtpReady)throw new Error("이메일 인증 발송 설정이 필요해. RESEND_API_KEY 또는 BREVO_API_KEY와 MAIL_FROM을 서버 환경변수에 등록해 줘.");
+  return mailer.send({to,kind,subject:"MySocial 로그인 인증번호",html:`<div style="font-family:Arial,sans-serif"><h2>MySocial 로그인 인증</h2><p>아래 인증번호를 입력해 줘.</p><p style="font-size:30px;font-weight:bold;letter-spacing:8px">${code}</p><p>인증번호는 5분 동안 유효해. 본인이 요청하지 않았다면 이 메일을 무시해 줘.</p></div>`});
+}
+async function sendExistingAccountNotice(to){
+  if(!emailOtpReady)return;
+  return mailer.send({to,kind:"signup",subject:"MySocial 가입 시도 안내",html:`<div style="font-family:Arial,sans-serif"><h2>이미 MySocial 계정이 있어요</h2><p>이 이메일로 가입을 시도했지만 이미 계정이 있어. 로그인 화면에서 비밀번호를 입력한 뒤 인증번호를 받아 줘.</p><p>본인이 요청하지 않았다면 이 메일을 무시해도 돼.</p></div>`});
 }
 // 프로필에는 허용한 필드만 남긴다(저장할 때도, 내보낼 때도). 예전에 저장된 쓰레기 값도 여기서 걸러진다.
 const cleanProfile=p=>{p=p&&typeof p==="object"&&!Array.isArray(p)?p:{};return{bio:clean(p.bio,160),avatar_emoji:clean(p.avatar_emoji,8),theme:Number.isInteger(p.theme)&&p.theme>=0&&p.theme<=5?p.theme:0}};
@@ -200,8 +282,8 @@ function destroyMedia(url){
   const publicId=m[1]==="raw"?m[2]:m[2].replace(/\.[^./]+$/,"");
   cloudinary.uploader.destroy(publicId,{resource_type:m[1]}).catch(e=>console.error("미디어 삭제 실패:",e.message));
 }
-// 같은 파일 주소를 다른 메시지/릴스가 쓰고 있으면 지우지 않는다.
-const mediaInUse=(url,except)=>db.messages.some(x=>x!==except&&x.file&&x.file.url===url)||db.reels.some(r=>r.url===url);
+// 같은 파일 주소를 다른 메시지/릴스/메모가 쓰고 있으면 지우지 않는다.
+const mediaInUse=async(url,exceptId)=>await messages.urlInUse(url,exceptId||"")||db.reels.some(r=>r.url===url)||db.selfMessages.some(m=>m.file&&m.file.url===url);
 // 삭제된 메시지는 첨부파일/반응을 내려주지 않는다. (예전에 삭제된 데이터도 가려진다)
 const publicMessage=m=>m.deleted_at?{...m,file:null,reactions:[]}:m;
 async function auth(q,s,run){
@@ -224,14 +306,15 @@ async function auth(q,s,run){
   }
 }
 const adminOnly=(q,s,fn)=>auth(q,s,async()=>q.user.role==="admin"?fn():s.status(403).json({error:"운영자만 쓸 수 있어."}));
-app.get("/api/health",(q,s)=>s.json({ok:true,version:APP_VERSION,storage:pool?"postgresql":"local-json",media:cloudinaryEnabled?"cloudinary":"local-disk"}));
+app.get("/api/health",(q,s)=>s.json({ok:true,ready:writerReady,version:APP_VERSION,storage:pool?"postgresql":"local-json",media:cloudinaryEnabled?"cloudinary":"local-disk",mail:mailer.ready?mailer.providers:[]}));
+app.get("/api/auth/config",(q,s)=>s.json({emailOtp:emailOtpReady,mailProviders:mailer.providers,turnstileSiteKey:turnstile.siteKey}));
 const otpSendAt=new Map();
 const regen=q=>new Promise((res,rej)=>q.session.regenerate(e=>e?rej(e):res()));
 const saveSess=q=>new Promise((res,rej)=>q.session.save(e=>e?rej(e):res()));
 const newCode=()=>String(crypto.randomInt(0,1000000)).padStart(6,"0");
 const hashCode=c=>crypto.createHash("sha256").update(c).digest("hex");
 // 가입: 이메일로 인증번호를 보내고, 인증을 통과해야 계정이 만들어진다(이메일 선점/운영자 이메일 가로채기 방지).
-app.post("/api/register",authLimiter,async(q,s)=>{
+app.post("/api/register",signupLimiter,authLimiter,async(q,s)=>{
   const email=clean(q.body.email,120).toLowerCase(),pw=typeof q.body.password==="string"?q.body.password:"";
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return s.status(400).json({error:"이메일을 확인해 줘."});
   if(pw.length<8||pw.length>72)return s.status(400).json({error:"비밀번호는 8~72자여야 해."});
@@ -239,21 +322,28 @@ app.post("/api/register",authLimiter,async(q,s)=>{
   if(age===null||age>120)return s.status(400).json({error:"생년월일을 정확히 입력해 줘."});
   if(age<14)return s.status(400).json({error:"만 14세 이상만 가입할 수 있어."});
   if(q.body.agreeTerms!==true)return s.status(400).json({error:"이용약관·개인정보 처리방침에 동의해야 가입할 수 있어."});
-  if(!emailOtpReady)return s.status(503).json({error:"회원가입 이메일 인증 설정이 필요해. RESEND_API_KEY와 MAIL_FROM을 서버 환경변수에 등록해 줘."});
-  if(db.users.some(u=>u.email===email))return s.status(409).json({error:"이미 가입된 이메일이야."});
+  if(!emailOtpReady)return s.status(503).json({error:"회원가입 이메일 인증 설정이 필요해. RESEND_API_KEY 또는 BREVO_API_KEY와 MAIL_FROM을 서버 환경변수에 등록해 줘."});
+  if(!await turnstile.verify(q.body.turnstileToken,q.ip))return s.status(400).json({error:"보안 확인에 실패했어. 새로고침 후 다시 시도해 줘."});
   if(Date.now()-(otpSendAt.get(email)||0)<60000)return s.status(429).json({error:"인증번호는 1분에 한 번만 보낼 수 있어."});
+  // 계정 존재 여부를 응답으로 알려주지 않는다. 둘 다 같은 202/문구를 돌려준다.
+  const accountExists=db.users.some(u=>u.email===email);
   const passwordHash=await bcrypt.hash(pw,12),code=newCode();
-  try{await sendLoginCode(email,code);}catch(e){return s.status(503).json({error:e.message});}
+  try{
+    if(accountExists)await sendExistingAccountNotice(email);
+    else await sendLoginCode(email,code,"signup");
+  }catch(e){return s.status(503).json({error:e.message});}
   if(otpSendAt.size>5000)otpSendAt.clear();otpSendAt.set(email,Date.now());
   q.session.uid=null;
-  q.session.loginChallenge={kind:"register",email,passwordHash,display_name:clean(q.body.displayName,30)||email.split("@")[0],terms_version:TERMS_VERSION,terms_agreed_at:now(),birth_date:birthDate,codeHash:hashCode(code),expiresAt:Date.now()+5*60*1000,attempts:0,lastSentAt:Date.now()};
-  s.status(202).json({ok:true,requiresEmailVerification:true,message:"가입 인증번호를 이메일로 보냈어. 5분 안에 입력해 줘."});
+  q.session.loginChallenge=accountExists
+    ?{kind:"register",existing:true,email,display_name:"",codeHash:hashCode(code),expiresAt:Date.now()+5*60*1000,attempts:0,lastSentAt:Date.now()}
+    :{kind:"register",email,passwordHash,display_name:clean(q.body.displayName,30)||email.split("@")[0],terms_version:TERMS_VERSION,terms_agreed_at:now(),birth_date:birthDate,codeHash:hashCode(code),expiresAt:Date.now()+5*60*1000,attempts:0,lastSentAt:Date.now()};
+  s.status(202).json({ok:true,requiresEmailVerification:true,message:"입력한 이메일로 안내 메일을 보냈어. 메일 내용을 확인하고 5분 안에 인증번호를 입력해 줘."});
 });
 app.post("/api/login",authLimiter,async(q,s)=>{
   let u=db.users.find(x=>x.email===clean(q.body.email,120).toLowerCase());
   if(!await bcrypt.compare(typeof q.body.password==="string"?q.body.password:"",u?u.passwordHash:DUMMY_HASH)||!u)return s.status(401).json({error:"이메일 또는 비밀번호가 맞지 않아."});
   if(u.suspended)return s.status(403).json({error:"이용이 정지된 계정이야."});
-  if(!emailOtpReady)return s.status(503).json({error:"2단계 이메일 인증이 아직 설정되지 않았어. 운영자가 RESEND_API_KEY와 MAIL_FROM을 등록해야 로그인할 수 있어."});
+  if(!emailOtpReady)return s.status(503).json({error:"2단계 이메일 인증이 아직 설정되지 않았어. 운영자가 RESEND_API_KEY(또는 BREVO_API_KEY)와 MAIL_FROM을 등록해야 로그인할 수 있어."});
   const code=newCode();
   try{await sendLoginCode(u.email,code);}catch(e){return s.status(503).json({error:e.message});}
   q.session.uid=null;
@@ -269,7 +359,7 @@ app.post("/api/login/verify",otpLimiter,async(q,s)=>{
   if(!/^\d{6}$/.test(code)||a.length!==b.length||!crypto.timingSafeEqual(a,b))return s.status(401).json({error:"인증번호가 올바르지 않아."});
   let u;
   if(c.kind==="register"){
-    if(db.users.some(x=>x.email===c.email)){delete q.session.loginChallenge;return s.status(409).json({error:"이미 가입된 이메일이야. 로그인해 줘."});}
+    if(db.users.some(x=>x.email===c.email)){delete q.session.loginChallenge;return s.status(400).json({error:"인증을 완료할 수 없어. 로그인 화면에서 다시 시도해 줘."});}
     u={id:id(),email:c.email,passwordHash:c.passwordHash,display_name:c.display_name,role:"user",profile:{bio:"",avatar_emoji:"",theme:0},email_verified:true,terms_version:c.terms_version,terms_agreed_at:c.terms_agreed_at,birth_date:c.birth_date,created_at:now()};
     db.users.push(u);await save("users");
   }else{
@@ -288,7 +378,10 @@ app.post("/api/login/resend",otpLimiter,async(q,s)=>{
   if(c.kind==="register")to=c.email;
   else{const u=db.users.find(x=>x.id===c.userId);if(!u||u.suspended){delete q.session.loginChallenge;return s.status(404).json({error:"계정을 찾을 수 없어."});}to=u.email;}
   const code=newCode();
-  try{await sendLoginCode(to,code);}catch(e){return s.status(503).json({error:e.message});}
+  try{
+    if(c.kind==="register"&&c.existing)await sendExistingAccountNotice(to);
+    else await sendLoginCode(to,code,c.kind==="register"?"signup":"login");
+  }catch(e){return s.status(503).json({error:e.message});}
   c.codeHash=hashCode(code);c.expiresAt=Date.now()+5*60*1000;c.attempts=0;c.lastSentAt=Date.now();
   s.json({ok:true,message:"새 인증번호를 이메일로 보냈어."});
 });
@@ -345,30 +438,27 @@ app.get("/api/users",(q,s)=>auth(q,s,async()=>{
   const matches=db.users.filter(u=>u.id!==q.user.id&&!u.suspended&&!blockedEither(q.user.id,u.id)&&String(u.display_name||"").toLocaleLowerCase().includes(term)).slice(0,30).map(u=>({...pub(u),friend:areFriends(db.friends,q.user.id,u.id)}));
   s.json({users:matches});
 }));
-app.get("/api/messages/:uid",(q,s)=>auth(q,s,async()=>{let a=db.messages.filter(m=>(m.from===q.user.id&&m.to===q.params.uid)||(m.from===q.params.uid&&m.to===q.user.id));if(q.query.read==="1"){const unread=a.filter(m=>m.to===q.user.id&&!m.read_at);if(unread.length){unread.forEach(m=>m.read_at=now());await save("messages")}}s.json({messages:a.map(publicMessage)})}));
+app.get("/api/messages/:uid",(q,s)=>auth(q,s,async()=>{if(q.query.read==="1")await messages.markDirectRead(q.user.id,q.params.uid);const a=await messages.listDirect(q.user.id,q.params.uid);s.json({messages:a.map(publicMessage)})}));
 // 최근 대화 목록: 사용자마다 따로 요청하지 않고 한 번에 내려준다. (읽음 처리 안 함)
-app.get("/api/conversations",(q,s)=>auth(q,s,async()=>{const me=q.user.id,map=new Map();for(const m of db.messages){if(m.from!==me&&m.to!==me)continue;const other=m.from===me?m.to:m.from;const e=map.get(other)||{user:other,last:null,lastIncoming:null};e.last=m;if(m.to===me)e.lastIncoming=m;map.set(other,e)}const ok=new Set(db.users.filter(u=>!u.suspended&&u.id!==me&&!blockedEither(me,u.id)).map(u=>u.id));s.json({conversations:[...map.values()].filter(e=>ok.has(e.user)).map(e=>({user:e.user,person:pub(db.users.find(u=>u.id===e.user)),last:publicMessage(e.last),lastIncoming:e.lastIncoming?publicMessage(e.lastIncoming):null}))})}));
-app.post("/api/messages",msgLimiter,(q,s)=>auth(q,s,async()=>{let to=clean(q.body.to,100),content=clean(q.body.content);if(!db.users.some(u=>u.id===to))return s.status(404).json({error:"사용자를 찾을 수 없어."});if(blockedEither(q.user.id,to))return s.status(403).json({error:"메시지를 보낼 수 없어."});if(!areFriends(db.friends,q.user.id,to))return s.status(403).json({error:"친구가 된 후에만 메시지를 보낼 수 있어."});if(!content&&!q.body.file)return s.status(400).json({error:"메시지를 입력해 줘."});let file=q.body.file&&typeof q.body.file==="object"&&typeof q.body.file.url==="string"&&isOwnMediaUrl(q.body.file.url)?{url:q.body.file.url.slice(0,300),name:clean(q.body.file.name,180)}:null;let m={id:id(),from:q.user.id,to,content,file,reactions:[],created_at:now(),read_at:null};db.messages.push(m);await save("messages");sendPush(to,{kind:"message",title:(q.user.display_name||"새 메시지"),body:clean(content,180)||"사진 또는 파일이 도착했어.",url:"/",tag:"message-"+m.id,requireInteraction:false,sender:q.user.display_name||"MySocial 친구"});s.status(201).json({message:m})}));
-app.patch("/api/messages/:mid",(q,s)=>auth(q,s,async()=>{let m=db.messages.find(x=>x.id===q.params.mid&&x.from===q.user.id);if(!m)return s.status(404).json({error:"메시지를 찾을 수 없어."});if(m.deleted_at)return s.status(400).json({error:"삭제된 메시지는 수정할 수 없어."});let content=clean(q.body.content);if(!content)return s.status(400).json({error:"메시지를 입력해 줘."});if(Date.now()-new Date(m.created_at).getTime()>15*60*1000)return s.status(403).json({error:"메시지는 전송 후 15분까지만 수정할 수 있어."});m.content=content;m.edited_at=now();await save("messages");s.json({message:m})}));
-app.delete("/api/messages/:mid",(q,s)=>auth(q,s,async()=>{let m=db.messages.find(x=>x.id===q.params.mid&&x.from===q.user.id);if(!m)return s.status(404).json({error:"메시지가 없어."});if(m.deleted_at)return s.json({ok:true});const fileUrl=m.file&&m.file.url;m.file=null;m.reactions=[];m.deleted_at=now();m.content="삭제된 메시지입니다";await save("messages");if(fileUrl&&!mediaInUse(fileUrl,m))destroyMedia(fileUrl);s.json({ok:true})}));
+app.get("/api/conversations",(q,s)=>auth(q,s,async()=>{const me=q.user.id,{last,incoming}=await messages.conversationSummaries(me);const ok=new Set(db.users.filter(u=>!u.suspended&&u.id!==me&&!blockedEither(me,u.id)).map(u=>u.id));const rows=[...last.entries()].filter(([other])=>ok.has(other)).map(([other,m])=>({user:other,person:pub(db.users.find(u=>u.id===other)),last:publicMessage(m),lastIncoming:incoming.has(other)?publicMessage(incoming.get(other)):null,_t:new Date(m.created_at||0).getTime()}));rows.sort((a,b)=>b._t-a._t);s.json({conversations:rows.map(({_t,...r})=>r)})}));
+app.post("/api/messages",msgLimiter,(q,s)=>auth(q,s,async()=>{let to=clean(q.body.to,100),content=clean(q.body.content);if(!db.users.some(u=>u.id===to))return s.status(404).json({error:"사용자를 찾을 수 없어."});if(blockedEither(q.user.id,to))return s.status(403).json({error:"메시지를 보낼 수 없어."});if(!areFriends(db.friends,q.user.id,to))return s.status(403).json({error:"친구가 된 후에만 메시지를 보낼 수 있어."});if(!content&&!q.body.file)return s.status(400).json({error:"메시지를 입력해 줘."});let file=q.body.file&&typeof q.body.file==="object"&&typeof q.body.file.url==="string"&&isOwnMediaUrl(q.body.file.url)?{url:q.body.file.url.slice(0,300),name:clean(q.body.file.name,180)}:null;let m=await messages.insert("messages",{id:id(),from:q.user.id,to,content,file,reactions:[],created_at:now(),read_at:null});sendPush(to,{kind:"message",title:(q.user.display_name||"새 메시지"),body:clean(content,180)||"사진 또는 파일이 도착했어.",url:"/",tag:"message-"+m.id,requireInteraction:false,sender:q.user.display_name||"MySocial 친구"});s.status(201).json({message:m})}));
+app.patch("/api/messages/:mid",(q,s)=>auth(q,s,async()=>{let m=await messages.getOne("messages",q.params.mid);if(!m||m.from!==q.user.id)return s.status(404).json({error:"메시지를 찾을 수 없어."});if(m.deleted_at)return s.status(400).json({error:"삭제된 메시지는 수정할 수 없어."});let content=clean(q.body.content);if(!content)return s.status(400).json({error:"메시지를 입력해 줘."});if(Date.now()-new Date(m.created_at).getTime()>15*60*1000)return s.status(403).json({error:"메시지는 전송 후 15분까지만 수정할 수 있어."});m=await messages.update("messages",m.id,{content,edited_at:now()});s.json({message:m})}));
+app.delete("/api/messages/:mid",(q,s)=>auth(q,s,async()=>{let m=await messages.getOne("messages",q.params.mid);if(!m||m.from!==q.user.id)return s.status(404).json({error:"메시지가 없어."});if(m.deleted_at)return s.json({ok:true});const fileUrl=m.file&&m.file.url;await messages.update("messages",m.id,{file:null,reactions:[],deleted_at:now(),content:"삭제된 메시지입니다"});if(fileUrl&&!await mediaInUse(fileUrl,m.id))destroyMedia(fileUrl);s.json({ok:true})}));
 app.post("/api/messages/:mid/react",(q,s)=>auth(q,s,async()=>{
-  let col="messages",m=db.messages.find(x=>x.id===q.params.mid&&(x.from===q.user.id||x.to===q.user.id));
+  let col="messages",m=await messages.getOne("messages",q.params.mid);
+  if(m&&m.from!==q.user.id&&m.to!==q.user.id)m=null;
   if(!m){
     col="groupMessages";
-    m=db.groupMessages.find(x=>x.id===q.params.mid&&db.groups.some(g=>g.id===x.group&&g.members.includes(q.user.id)));
+    m=await messages.getOne("groupMessages",q.params.mid);
+    if(m&&!db.groups.some(g=>g.id===m.group&&g.members.includes(q.user.id)))m=null;
   }
   if(!m)return s.status(404).json({error:"메시지가 없어."});
   let e=cleanEmoji(q.body.emoji);
   if(!e)return s.status(400).json({error:"이모지만 보낼 수 있어."});
-  m.reactions=m.reactions||[];
-  let i=m.reactions.findIndex(x=>x.user===q.user.id&&x.emoji===e);
-  if(i>=0)m.reactions.splice(i,1);
-  else{
-    if(m.reactions.length>=100||m.reactions.filter(x=>x.user===q.user.id).length>=5)return s.status(400).json({error:"반응을 너무 많이 달았어."});
-    m.reactions.push({user:q.user.id,emoji:e});
-  }
-  await save(col);
-  s.json({reactions:m.reactions});
+  const result=await messages.toggleReaction(col,m.id,q.user.id,e);
+  if(!result)return s.status(404).json({error:"메시지가 없어."});
+  if(result.error==="too-many")return s.status(400).json({error:"반응을 너무 많이 달았어."});
+  s.json({reactions:result.reactions});
 }));
 app.get("/api/friends",(q,s)=>auth(q,s,async()=>{
   const friendships=db.friends.filter(f=>f.from===q.user.id||f.to===q.user.id);
@@ -382,9 +472,9 @@ app.post("/api/groups",groupLimiter,(q,s)=>auth(q,s,async()=>{let name=clean(q.b
 app.post("/api/groups/:gid/invite",friendLimiter,(q,s)=>auth(q,s,async()=>{const g=db.groups.find(x=>x.id===q.params.gid&&x.owner===q.user.id);if(!g)return s.status(403).json({error:"그룹을 만든 사람만 초대할 수 있어."});const uid=clean(q.body.user,100);if(!uid||uid===q.user.id||g.members.includes(uid)||(g.invites||[]).some(i=>i.user===uid))return s.status(400).json({error:"이미 참여 중이거나 초대한 사용자야."});if(!areFriends(db.friends,q.user.id,uid)||blockedEither(q.user.id,uid))return s.status(403).json({error:"친구만 초대할 수 있어."});if(g.members.length+(g.invites||[]).length>=50)return s.status(400).json({error:"그룹 인원이 가득 찼어."});g.invites=[...(g.invites||[]),...createInvites([uid],q.user.id,now())];await save("groups");sendPush(uid,{kind:"group-invite",title:"👥 그룹 초대",body:`${q.user.display_name||"친구"} 님이 '${g.name}' 그룹에 초대했어. 수락하면 참여돼.`,url:"/",tag:"group-invite-"+g.id});s.status(201).json({invite:g.invites.find(i=>i.user===uid)})}));
 app.post("/api/groups/:gid/invite/accept",(q,s)=>auth(q,s,async()=>{const g=db.groups.find(x=>x.id===q.params.gid&&(x.invites||[]).some(i=>i.user===q.user.id));if(!g)return s.status(404).json({error:"받은 초대를 찾을 수 없어."});if(blockedEither(q.user.id,g.owner))return s.status(403).json({error:"이 그룹에 참여할 수 없어."});if(!g.members.includes(q.user.id)){if(g.members.length>=50)return s.status(400).json({error:"그룹 인원이 가득 찼어."});g.members.push(q.user.id)}g.invites=g.invites.filter(i=>i.user!==q.user.id);await save("groups");s.json({group:groupView(g)})}));
 app.post("/api/groups/:gid/invite/decline",(q,s)=>auth(q,s,async()=>{const g=db.groups.find(x=>x.id===q.params.gid&&(x.invites||[]).some(i=>i.user===q.user.id));if(!g)return s.status(404).json({error:"받은 초대를 찾을 수 없어."});g.invites=g.invites.filter(i=>i.user!==q.user.id);await save("groups");s.json({ok:true})}));
-app.get("/api/groups/:gid/messages",(q,s)=>auth(q,s,async()=>{let g=db.groups.find(x=>x.id===q.params.gid&&x.members.includes(q.user.id));if(!g)return s.status(403).json({error:"그룹 멤버가 아니야."});s.json({messages:db.groupMessages.filter(m=>m.group===g.id&&!blockedEither(q.user.id,m.sender))})}));
-app.post("/api/groups/:gid/messages",msgLimiter,(q,s)=>auth(q,s,async()=>{let g=db.groups.find(x=>x.id===q.params.gid&&x.members.includes(q.user.id));if(!g)return s.status(403).json({error:"그룹 멤버가 아니야."});let m={id:id(),group:g.id,sender:q.user.id,content:clean(q.body.content),created_at:now()};if(!m.content)return s.status(400).json({error:"메시지를 입력해 줘."});db.groupMessages.push(m);await save("groupMessages");for(const member of g.members){if(member!==q.user.id&&!blockedEither(q.user.id,member))sendPush(member,{title:"MySocial 그룹 메시지",body:m.content.slice(0,100)||"새 메시지가 도착했어.",url:"/",tag:"group-"+g.id});}s.status(201).json({message:m})}));
-app.post("/api/groups/:gid/leave",(q,s)=>auth(q,s,async()=>{const g=db.groups.find(x=>x.id===q.params.gid&&x.members.includes(q.user.id));if(!g)return s.status(404).json({error:"그룹을 찾을 수 없어."});g.members=g.members.filter(m=>m!==q.user.id);if(!g.members.length){db.groups=db.groups.filter(x=>x.id!==g.id);db.groupMessages=db.groupMessages.filter(m=>m.group!==g.id);await save("groupMessages")}else if(g.owner===q.user.id)g.owner=g.members[0];await save("groups");s.json({ok:true})}));
+app.get("/api/groups/:gid/messages",(q,s)=>auth(q,s,async()=>{let g=db.groups.find(x=>x.id===q.params.gid&&x.members.includes(q.user.id));if(!g)return s.status(403).json({error:"그룹 멤버가 아니야."});const blocked=db.blocks.filter(b=>b.owner===q.user.id||b.target===q.user.id).map(b=>b.owner===q.user.id?b.target:b.owner);s.json({messages:await messages.listGroup(g.id,[...new Set(blocked)])})}));
+app.post("/api/groups/:gid/messages",msgLimiter,(q,s)=>auth(q,s,async()=>{let g=db.groups.find(x=>x.id===q.params.gid&&x.members.includes(q.user.id));if(!g)return s.status(403).json({error:"그룹 멤버가 아니야."});let content=clean(q.body.content);if(!content)return s.status(400).json({error:"메시지를 입력해 줘."});const m=await messages.insert("groupMessages",{id:id(),group:g.id,sender:q.user.id,content,reactions:[],created_at:now()});for(const member of g.members){if(member!==q.user.id&&!blockedEither(q.user.id,member))sendPush(member,{title:"MySocial 그룹 메시지",body:m.content.slice(0,100)||"새 메시지가 도착했어.",url:"/",tag:"group-"+g.id});}s.status(201).json({message:m})}));
+app.post("/api/groups/:gid/leave",(q,s)=>auth(q,s,async()=>{const g=db.groups.find(x=>x.id===q.params.gid&&x.members.includes(q.user.id));if(!g)return s.status(404).json({error:"그룹을 찾을 수 없어."});g.members=g.members.filter(m=>m!==q.user.id);if(!g.members.length){db.groups=db.groups.filter(x=>x.id!==g.id);await messages.deleteGroup(g.id)}else if(g.owner===q.user.id)g.owner=g.members[0];await save("groups");s.json({ok:true})}));
 app.get("/api/blocks",(q,s)=>auth(q,s,async()=>s.json({blocks:db.blocks.filter(b=>b.owner===q.user.id).map(b=>db.users.find(u=>u.id===b.target)).filter(Boolean).map(pub)})));
 app.post("/api/blocks/:uid",(q,s)=>auth(q,s,async()=>{const t=q.params.uid;if(t===q.user.id||!db.users.some(u=>u.id===t))return s.status(400).json({error:"차단할 사용자를 확인해 줘."});if(!db.blocks.some(b=>b.owner===q.user.id&&b.target===t))db.blocks.push({owner:q.user.id,target:t});db.friends=db.friends.filter(f=>!((f.from===q.user.id&&f.to===t)||(f.from===t&&f.to===q.user.id)));await save("blocks");await save("friends");s.json({ok:true})}));
 app.delete("/api/blocks/:uid",(q,s)=>auth(q,s,async()=>{db.blocks=db.blocks.filter(b=>!(b.owner===q.user.id&&b.target===q.params.uid));await save("blocks");s.json({ok:true})}));
@@ -399,27 +489,26 @@ app.get("/api/admin/reels",(q,s)=>adminOnly(q,s,async()=>{const reels=db.reels.s
 app.get("/api/admin/logs",(q,s)=>adminOnly(q,s,async()=>s.json({logs:db.adminLogs.slice(0,300)})));
 app.patch("/api/admin/users/:uid/role",async(q,s)=>adminOnly(q,s,async()=>{const u=db.users.find(x=>x.id===q.params.uid);if(!u)return s.status(404).json({error:"사용자를 찾을 수 없어."});const role=q.body.role;if(!["admin","user"].includes(role))return s.status(400).json({error:"권한 값이 올바르지 않아."});if(u.id===q.user.id)return s.status(400).json({error:"현재 로그인한 본인의 권한은 여기서 변경할 수 없어."});if(!(adminEmails.has(q.user.email)&&q.user.email_verified===true))return s.status(403).json({error:"운영자 지정/해제는 최고 관리자(ADMIN_EMAILS)만 할 수 있어."});if(role==="admin"&&!u.email_verified)return s.status(400).json({error:"이메일 인증을 완료한 계정만 운영자로 지정할 수 있어."});if(role==="user"&&adminEmails.has(u.email)&&u.email_verified)return s.status(400).json({error:"환경변수 ADMIN_EMAILS에 등록된 최고 관리자 권한은 서버 설정에서만 해제할 수 있어."});if(u.role===role)return s.json({ok:true,role});u.role=role;if(role==="admin")u.admin_granted_by=q.user.id;else delete u.admin_granted_by;await save("users");await adminAudit(q.user,"user_role_changed",u.id,{role});s.json({ok:true,role})}));
 app.post("/api/admin/users/:uid/suspend",async(q,s)=>adminOnly(q,s,async()=>{const u=db.users.find(x=>x.id===q.params.uid);if(!u)return s.status(404).json({error:"사용자를 찾을 수 없어."});if(u.id===q.user.id||u.role==="admin")return s.status(400).json({error:"본인 또는 운영자 계정은 정지할 수 없어."});u.suspended=!!q.body.suspended;await save("users");await adminAudit(q.user,u.suspended?"user_suspended":"user_unsuspended",u.id);s.json({ok:true,suspended:u.suspended})}));
-app.delete("/api/admin/reels/:rid",async(q,s)=>adminOnly(q,s,async()=>{const i=db.reels.findIndex(x=>x.id===q.params.rid);if(i<0)return s.status(404).json({error:"릴스를 찾을 수 없어."});const r=db.reels[i];db.reels.splice(i,1);if(!mediaInUse(r.url))destroyMedia(r.url);await save("reels");await adminAudit(q.user,"reel_deleted",r.user,{reelId:r.id});s.json({ok:true})}));
-app.delete("/api/admin/users/:uid",async(q,s)=>adminOnly(q,s,async()=>{const uid=q.params.uid,u=db.users.find(x=>x.id===uid);if(!u)return s.status(404).json({error:"사용자를 찾을 수 없어."});if(uid===q.user.id||u.role==="admin")return s.status(400).json({error:"본인 또는 운영자 계정은 삭제할 수 없어."});const doomedMessages=db.messages.filter(m=>m.from===uid||m.to===uid),doomedReels=db.reels.filter(r=>r.user===uid),doomedNotes=db.selfMessages.filter(m=>m.user===uid);db.messages=db.messages.filter(m=>m.from!==uid&&m.to!==uid);db.reels=db.reels.filter(r=>r.user!==uid);for(const r of db.reels)r.likes=(r.likes||[]).filter(x=>x!==uid);db.friends=db.friends.filter(f=>f.from!==uid&&f.to!==uid);db.blocks=db.blocks.filter(b=>b.owner!==uid&&b.target!==uid);db.reports=db.reports.filter(r=>r.reporter!==uid&&r.reported!==uid);db.calls=db.calls.filter(c=>c.from!==uid&&c.to!==uid);db.selfMessages=db.selfMessages.filter(m=>m.user!==uid);db.alarms=db.alarms.filter(a=>a.user!==uid);db.pushSubscriptions=db.pushSubscriptions.filter(x=>x.user!==uid);db.deviceTokens=db.deviceTokens.filter(x=>x.user!==uid);db.presence=db.presence.filter(p=>p.user!==uid);for(const g of db.groups){g.members=g.members.filter(m=>m!==uid);g.invites=(g.invites||[]).filter(i=>i.user!==uid)}db.groupMessages=db.groupMessages.filter(m=>m.sender!==uid);const emptyGroups=new Set(db.groups.filter(g=>!g.members.length).map(g=>g.id));db.groups=db.groups.filter(g=>g.members.length);db.groupMessages=db.groupMessages.filter(m=>!emptyGroups.has(m.group));for(const g of db.groups)if(g.owner===uid)g.owner=g.members[0];db.users=db.users.filter(x=>x.id!==uid);const mediaUrls=new Set();for(const m of doomedMessages)if(m.file?.url)mediaUrls.add(m.file.url);for(const r of doomedReels)if(r.url)mediaUrls.add(r.url);for(const m of doomedNotes)if(m.file?.url)mediaUrls.add(m.file.url);for(const url of mediaUrls)if(!mediaInUse(url))destroyMedia(url);await Promise.all(keys.filter(k=>k!=="adminLogs").map(k=>save(k)));await adminAudit(q.user,"user_deleted",uid,{displayName:clean(u.display_name,40)});s.json({ok:true})}));
+app.delete("/api/admin/reels/:rid",async(q,s)=>adminOnly(q,s,async()=>{const i=db.reels.findIndex(x=>x.id===q.params.rid);if(i<0)return s.status(404).json({error:"릴스를 찾을 수 없어."});const r=db.reels[i];db.reels.splice(i,1);if(!await mediaInUse(r.url))destroyMedia(r.url);await save("reels");await adminAudit(q.user,"reel_deleted",r.user,{reelId:r.id});s.json({ok:true})}));
+app.delete("/api/admin/users/:uid",async(q,s)=>adminOnly(q,s,async()=>{const uid=q.params.uid,u=db.users.find(x=>x.id===uid);if(!u)return s.status(404).json({error:"사용자를 찾을 수 없어."});if(uid===q.user.id||u.role==="admin")return s.status(400).json({error:"본인 또는 운영자 계정은 삭제할 수 없어."});const doomedMessageUrls=await messages.urlsForUser(uid),doomedReels=db.reels.filter(r=>r.user===uid),doomedNotes=db.selfMessages.filter(m=>m.user===uid);db.reels=db.reels.filter(r=>r.user!==uid);for(const r of db.reels)r.likes=(r.likes||[]).filter(x=>x!==uid);db.friends=db.friends.filter(f=>f.from!==uid&&f.to!==uid);db.blocks=db.blocks.filter(b=>b.owner!==uid&&b.target!==uid);db.reports=db.reports.filter(r=>r.reporter!==uid&&r.reported!==uid);db.calls=db.calls.filter(c=>c.from!==uid&&c.to!==uid);db.selfMessages=db.selfMessages.filter(m=>m.user!==uid);db.alarms=db.alarms.filter(a=>a.user!==uid);db.pushSubscriptions=db.pushSubscriptions.filter(x=>x.user!==uid);db.deviceTokens=db.deviceTokens.filter(x=>x.user!==uid);db.presence=db.presence.filter(p=>p.user!==uid);for(const g of db.groups){g.members=g.members.filter(m=>m!==uid);g.invites=(g.invites||[]).filter(i=>i.user!==uid)}const emptyGroups=new Set(db.groups.filter(g=>!g.members.length).map(g=>g.id));db.groups=db.groups.filter(g=>g.members.length);await messages.deleteForUser(uid,[...emptyGroups]);for(const g of db.groups)if(g.owner===uid)g.owner=g.members[0];db.users=db.users.filter(x=>x.id!==uid);const mediaUrls=new Set(doomedMessageUrls);for(const r of doomedReels)if(r.url)mediaUrls.add(r.url);for(const m of doomedNotes)if(m.file?.url)mediaUrls.add(m.file.url);for(const url of mediaUrls)if(!await mediaInUse(url))destroyMedia(url);await Promise.all(keys.filter(k=>k!=="adminLogs").map(k=>save(k)));await adminAudit(q.user,"user_deleted",uid,{displayName:clean(u.display_name,40)});s.json({ok:true})}));
 
-app.post("/api/upload",uploadLimiter,(q,s,n)=>auth(q,s,async()=>upload.single("file")(q,s,async e=>{try{if(e)return s.status(400).json({error:"업로드 실패 또는 파일이 너무 커."});if(!q.file)return s.status(400).json({error:"파일을 선택해 줘."});if(production&&!cloudinaryEnabled)return s.status(503).json({error:"공개 배포용 파일 저장소 설정이 필요해."});const saved=await storeUpload(q.file,"image");s.json(saved);}catch(err){if(err instanceof UploadError)return s.status(400).json({error:err.message});console.error(err);s.status(500).json({error:"파일 저장에 실패했어."});}})));
+app.post("/api/upload",uploadIpLimiter,uploadLimiter,(q,s,n)=>auth(q,s,async()=>upload.single("file")(q,s,async e=>{try{if(e)return s.status(400).json({error:"업로드 실패 또는 파일이 너무 커."});if(!q.file)return s.status(400).json({error:"파일을 선택해 줘."});if(production&&!cloudinaryEnabled)return s.status(503).json({error:"공개 배포용 파일 저장소 설정이 필요해."});const saved=await withUploadSlot(()=>storeUpload(q.file,"image"));s.json(saved);}catch(err){if(q.file?.path)await fs.promises.unlink(q.file.path).catch(()=>{});if(err instanceof UploadError)return s.status(400).json({error:err.message});if(err instanceof UploadBusy)return s.status(503).json({error:err.message});console.error(err);s.status(500).json({error:"파일 저장에 실패했어."});}})));
 app.get("/api/reels",(q,s)=>auth(q,s,async()=>s.json({reels:db.reels.filter(r=>{const a=db.users.find(u=>u.id===r.user);return a&&!a.suspended&&!blockedEither(q.user.id,r.user)}).reverse()})));
-app.post("/api/reels",reelLimiter,(q,s,n)=>auth(q,s,async()=>upload.single("video")(q,s,async e=>{try{if(e||!q.file)return s.status(400).json({error:"영상 업로드 실패."});if(production&&!cloudinaryEnabled)return s.status(503).json({error:"공개 배포용 영상 저장소 설정이 필요해."});const saved=await storeUpload(q.file,"video");let r={id:id(),user:q.user.id,url:saved.url,caption:clean(q.body.caption,200),likes:[],created_at:now()};db.reels.push(r);await save("reels");s.status(201).json({reel:r});}catch(err){if(err instanceof UploadError)return s.status(400).json({error:err.message});console.error(err);s.status(500).json({error:"영상 저장에 실패했어."});}})));
+app.post("/api/reels",uploadIpLimiter,reelLimiter,(q,s,n)=>auth(q,s,async()=>upload.single("video")(q,s,async e=>{try{if(e||!q.file)return s.status(400).json({error:"영상 업로드 실패."});if(production&&!cloudinaryEnabled)return s.status(503).json({error:"공개 배포용 영상 저장소 설정이 필요해."});const saved=await withUploadSlot(()=>storeUpload(q.file,"video"));let r={id:id(),user:q.user.id,url:saved.url,caption:clean(q.body.caption,200),likes:[],created_at:now()};db.reels.push(r);await save("reels");s.status(201).json({reel:r});}catch(err){if(q.file?.path)await fs.promises.unlink(q.file.path).catch(()=>{});if(err instanceof UploadError)return s.status(400).json({error:err.message});if(err instanceof UploadBusy)return s.status(503).json({error:err.message});console.error(err);s.status(500).json({error:"영상 저장에 실패했어."});}})));
 app.post("/api/reels/:rid/like",(q,s)=>auth(q,s,async()=>{let r=db.reels.find(x=>x.id===q.params.rid);if(!r)return s.status(404).json({error:"릴스가 없어."});r.likes=r.likes||[];r.likes=r.likes.includes(q.user.id)?r.likes.filter(x=>x!==q.user.id):[...r.likes,q.user.id];await save("reels");s.json({likes:r.likes.length})}));
 
 
 // 릴스 삭제: 올린 본인 또는 운영자만 가능
-app.delete("/api/reels/:rid",(q,s)=>auth(q,s,async()=>{const i=db.reels.findIndex(x=>x.id===q.params.rid);if(i<0)return s.status(404).json({error:"릴스가 없어."});const r=db.reels[i];if(r.user!==q.user.id&&q.user.role!=="admin")return s.status(403).json({error:"삭제 권한이 없어."});if(r.user!==q.user.id)await adminAudit(q.user,"reel_deleted",r.user,{reelId:r.id,via:"app"});db.reels.splice(i,1);if(!mediaInUse(r.url))destroyMedia(r.url);await save("reels");s.json({ok:true})}));
+app.delete("/api/reels/:rid",(q,s)=>auth(q,s,async()=>{const i=db.reels.findIndex(x=>x.id===q.params.rid);if(i<0)return s.status(404).json({error:"릴스가 없어."});const r=db.reels[i];if(r.user!==q.user.id&&q.user.role!=="admin")return s.status(403).json({error:"삭제 권한이 없어."});if(r.user!==q.user.id)await adminAudit(q.user,"reel_deleted",r.user,{reelId:r.id,via:"app"});db.reels.splice(i,1);if(!await mediaInUse(r.url))destroyMedia(r.url);await save("reels");s.json({ok:true})}));
 
 // 회원 탈퇴: 비밀번호 확인 후 계정과 관련 데이터를 모두 삭제한다.
 app.delete("/api/account",(q,s)=>auth(q,s,async()=>{
   if(!await bcrypt.compare(q.body.password||"",q.user.passwordHash))return s.status(401).json({error:"비밀번호가 맞지 않아."});
   const uid=q.user.id;
   // 지울 데이터에서 참조하던 미디어 주소를 모아 두고, 실제 삭제 후 남은 참조가 없을 때만 파일을 지운다.
-  const doomedMessages=db.messages.filter(m=>m.from===uid||m.to===uid);
+  const doomedMessageUrls=await messages.urlsForUser(uid);
   const doomedReels=db.reels.filter(r=>r.user===uid);
   const doomedNotes=db.selfMessages.filter(m=>m.user===uid);
-  db.messages=db.messages.filter(m=>m.from!==uid&&m.to!==uid);
   db.reels=db.reels.filter(r=>r.user!==uid);
   for(const r of db.reels)r.likes=(r.likes||[]).filter(x=>x!==uid);
   db.friends=db.friends.filter(f=>f.from!==uid&&f.to!==uid);
@@ -432,17 +521,15 @@ app.delete("/api/account",(q,s)=>auth(q,s,async()=>{
   db.deviceTokens=db.deviceTokens.filter(x=>x.user!==uid);
   db.presence=db.presence.filter(p=>p.user!==uid);
   for(const g of db.groups)g.members=g.members.filter(m=>m!==uid);
-  db.groupMessages=db.groupMessages.filter(m=>m.sender!==uid);
   const emptyGroups=new Set(db.groups.filter(g=>!g.members.length).map(g=>g.id));
   db.groups=db.groups.filter(g=>g.members.length);
-  db.groupMessages=db.groupMessages.filter(m=>!emptyGroups.has(m.group));
+  await messages.deleteForUser(uid,[...emptyGroups]);
   for(const g of db.groups)if(g.owner===uid)g.owner=g.members[0];
   db.users=db.users.filter(u=>u.id!==uid);
-  const mediaUrls=new Set();
-  for(const m of doomedMessages)if(m.file?.url)mediaUrls.add(m.file.url);
+  const mediaUrls=new Set(doomedMessageUrls);
   for(const r of doomedReels)if(r.url)mediaUrls.add(r.url);
   for(const m of doomedNotes)if(m.file?.url)mediaUrls.add(m.file.url);
-  for(const url of mediaUrls)if(!mediaInUse(url))destroyMedia(url);
+  for(const url of mediaUrls)if(!await mediaInUse(url))destroyMedia(url);
   await Promise.all(keys.map(k=>save(k)));
   q.session.destroy(()=>s.json({ok:true}));
 }));
@@ -474,14 +561,14 @@ app.post("/api/calls/:cid/sdp",(q,s)=>auth(q,s,async()=>{let c=db.calls.find(x=>
 let alarmDispatchBusy=false;
 const canPush=uid=>(vapidReady&&db.pushSubscriptions.some(x=>x.user===uid))||db.deviceTokens.some(x=>x.user===uid&&((x.platform==="android"&&firebaseApp)||(x.platform==="ios"&&apnProvider)));
 // 푸시를 받을 기기가 없는 알람은 10분만 기다렸다가 정리하고, 매일 반복 알람은 다음 날로 넘긴다.
-setInterval(async()=>{if(alarmDispatchBusy)return;alarmDispatchBusy=true;try{const t=Date.now();let changed=false;for(const a of [...db.alarms]){const due=new Date(a.fireAt).getTime();if(!(due<=t))continue;if(canPush(a.user))sendPush(a.user,{title:"⏰ MySocial 알람",body:a.label||"설정한 알람 시간이야.",url:"/",tag:"alarm-"+a.id});else if(!a.repeat&&t-due<10*60*1000)continue;if(a.repeat){const next=new Date(a.fireAt);do{next.setDate(next.getDate()+1)}while(next.getTime()<=t);a.fireAt=next.toISOString();}else db.alarms=db.alarms.filter(x=>x.id!==a.id);changed=true}if(changed)await save("alarms")}catch(e){console.error("알람 처리 오류:",e.message)}finally{alarmDispatchBusy=false}},5000);
+setInterval(async()=>{if(!writerReady||alarmDispatchBusy)return;alarmDispatchBusy=true;try{const t=Date.now();let changed=false;for(const a of [...db.alarms]){const due=new Date(a.fireAt).getTime();if(!(due<=t))continue;if(canPush(a.user))sendPush(a.user,{title:"⏰ MySocial 알람",body:a.label||"설정한 알람 시간이야.",url:"/",tag:"alarm-"+a.id});else if(!a.repeat&&t-due<10*60*1000)continue;if(a.repeat){const next=new Date(a.fireAt);do{next.setDate(next.getDate()+1)}while(next.getTime()<=t);a.fireAt=next.toISOString();}else db.alarms=db.alarms.filter(x=>x.id!==a.id);changed=true}if(changed)await save("alarms")}catch(e){console.error("알람 처리 오류:",e.message)}finally{alarmDispatchBusy=false}},5000);
 // 이용약관/개인정보 처리방침: 서버 환경변수(CONTACT_EMAIL)를 끼워 넣어서 보여준다.
 const htmlEsc=v=>String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function legalPage(file){return (q,s)=>fs.readFile(path.join(__dirname,"legal",file),"utf8",(e,t)=>{if(e)return s.status(404).send("Not found");s.type("html").send(t.split("{{CONTACT}}").join(CONTACT_EMAIL?htmlEsc(CONTACT_EMAIL):"운영자 이메일 미설정").split("{{VERSION}}").join(TERMS_VERSION))})}
 app.get("/terms",legalPage("terms.html"));app.get("/privacy",legalPage("privacy.html"));
 
 // 통화 정리: 1분 넘게 받지 않은 전화는 부재중 처리하고, 24시간 지난 통화 기록(연결 정보 포함)은 삭제한다.
-setInterval(async()=>{let changed=false;const t=Date.now();for(const c of db.calls)if(staleCall(c)){c.status="ended";changed=true}const before=db.calls.length;db.calls=db.calls.filter(c=>t-new Date(c.created_at).getTime()<24*3600*1000);if(changed||db.calls.length!==before)try{await save("calls")}catch(e){console.error(e)}},15000);
+setInterval(async()=>{if(!writerReady)return;let changed=false;const t=Date.now();for(const c of db.calls)if(staleCall(c)){c.status="ended";changed=true}const before=db.calls.length;db.calls=db.calls.filter(c=>t-new Date(c.created_at).getTime()<24*3600*1000);if(changed||db.calls.length!==before)try{await save("calls")}catch(e){console.error(e)}},15000);
 // API 오류 응답은 항상 JSON으로 통일한다(HTML 오류 페이지가 내려가면 클라이언트가 원인을 못 읽는다).
 app.use("/api",(e,q,s,n)=>{if(s.headersSent)return n(e);console.error("API 오류:",e.message);if(e?.type==="entity.parse.failed")return s.status(400).json({error:"요청 형식이 올바르지 않아."});s.status(500).json({error:"요청을 처리하지 못했어."})});
 // 정의되지 않은 API 경로는 HTML 앱 화면 대신 JSON 404를 돌려준다(클라이언트가 파싱 오류로 헷갈리지 않도록).
@@ -491,5 +578,17 @@ app.get('/download', (q, s) => s.sendFile(path.join(PUB, "download.html")));
 
 app.get("*", (q, s) => s.sendFile(path.join(PUB, "index.html")));
 // 서버가 꺼지기 전(배포/재시작 때 Render가 SIGTERM을 보낸다)에 아직 끝나지 않은 저장을 마무리한다.
-for(const sig of ["SIGTERM","SIGINT"])process.on(sig,async()=>{try{await flushAll()}catch(e){console.error("종료 전 저장 실패:",e.message)}process.exit(0)});
-initStorage().then(async()=>{try{let dirty=false;for(const m of db.messages)if(m.deleted_at&&(m.file||(m.reactions&&m.reactions.length))){const u=m.file&&m.file.url;m.file=null;m.reactions=[];dirty=true;if(u&&!mediaInUse(u,m))destroyMedia(u)}if(dirty)await save("messages")}catch(e){console.error("삭제 메시지 첨부 정리 실패:",e.message)}return app.listen(PORT,()=>console.log("MySocial "+APP_VERSION+" 실행 중: http://localhost:"+PORT));}).catch(err=>{console.error("스토리지 초기화 실패:",err);process.exit(1);});
+for(const sig of ["SIGTERM","SIGINT"])process.on(sig,async()=>{
+  try{
+    await flushAll();
+    writerReady=false;
+    if(leaseRetry)clearTimeout(leaseRetry);
+    if(leaseClient)await leaseClient.end();
+  }catch(e){console.error("종료 전 저장 실패:",e.message)}
+  process.exit(0);
+});
+initStorage().then(async()=>{
+  if(!pool)cleanupDeletedMedia();
+  app.listen(PORT,()=>console.log("MySocial "+APP_VERSION+" 실행 중: http://localhost:"+PORT));
+  acquireWriterLease();
+}).catch(err=>{console.error("스토리지 초기화 실패:",err);process.exit(1);});

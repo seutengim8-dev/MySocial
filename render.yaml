@@ -50,8 +50,26 @@ services:
       # 로그인 이메일 인증번호 발송 (없으면 로그인이 막힘)
       - key: RESEND_API_KEY
         sync: false
+      # Resend 장애/한도 초과 시 자동 폴백 발송 (권장)
+      - key: BREVO_API_KEY
+        sync: false
       - key: MAIL_FROM
         sync: false
+      # 하루 발송 예산 (스팸/쿼터 보호). 미설정 시 signup 30, login 60, 전체 90
+      - key: MAIL_SIGNUP_DAILY_LIMIT
+        value: "30"
+      - key: MAIL_LOGIN_DAILY_LIMIT
+        value: "60"
+      - key: MAIL_DAILY_LIMIT
+        value: "90"
+      # Cloudflare Turnstile (사이트 키를 넣으면 가입에 캡차 적용)
+      - key: TURNSTILE_SITE_KEY
+        sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
+      # 동시 업로드 수 (Render 512MB 기준 2 권장)
+      - key: UPLOAD_CONCURRENCY
+        value: "2"
       # 약관/개인정보 처리방침에 표시되는 문의 이메일
       - key: CONTACT_EMAIL
         sync: false

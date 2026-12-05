@@ -1,4 +1,4 @@
-const CACHE_NAME = "mysocial-pwa-v5";
+const CACHE_NAME = "mysocial-pwa-v6";
 const CORE_ASSETS = [
   "/",
   "/index.html",
@@ -30,6 +30,8 @@ self.addEventListener("fetch", event => {
   const url = new URL(event.request.url);
   // APK 다운로드는 서비스워커가 건드리지 않는다. (큰 파일이 "/" 캐시를 덮어쓰는 것 방지)
   if (url.origin === self.location.origin && url.pathname.startsWith("/downloads/")) return;
+  // 로그인한 사용자만 볼 수 있는 사진은 캐시에 남기지 않는다. (로그아웃 후 노출 방지)
+  if (url.origin === self.location.origin && (url.pathname === "/media" || url.pathname.startsWith("/uploads/"))) return;
   if (url.origin === self.location.origin &&
       (url.pathname === "/api" || url.pathname.startsWith("/api/"))) {
     event.respondWith(fetch(event.request, { cache: "no-store" }));

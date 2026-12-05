@@ -68,5 +68,5 @@ test("service worker activation deletes the previous app cache", async () => {
   listeners.activate({ waitUntil: (promise) => { activation = promise; } });
   await activation;
 
-  assert.deepEqual(deletedCaches, ["mysocial-pwa-v3", "mysocial-pwa-v4"]);
+  assert.deepEqual(deletedCaches, ["mysocial-pwa-v3", "mysocial-pwa-v4", "mysocial-pwa-v5"]);
 });

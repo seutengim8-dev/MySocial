@@ -20,7 +20,9 @@ function check(opts = {}) {
   if (production) {
     need("SESSION_SECRET", "긴 랜덤 문자열");
     need("DATABASE_URL", "PostgreSQL 연결 문자열");
-    need("RESEND_API_KEY", "로그인/가입 인증 메일");
+    if (!String(process.env.RESEND_API_KEY || "").trim() && !String(process.env.BREVO_API_KEY || "").trim()) {
+      missing.push("RESEND_API_KEY 또는 BREVO_API_KEY — 로그인/가입 인증 메일");
+    }
     need("MAIL_FROM", "예: MySocial <no-reply@your-domain.com>");
     warn("CONTACT_EMAIL", "약관/개인정보에 표시될 문의 메일");
     warn("ADMIN_EMAILS", "신고 처리할 운영자 이메일 (쉼표 구분)");

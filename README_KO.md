@@ -46,6 +46,11 @@ npm start
 - `CLOUDINARY_API_KEY`
 - `CLOUDINARY_API_SECRET`
 
+메일은 Resend가 우선이고, `BREVO_API_KEY`를 넣으면 Resend 장애/한도 초과 시 Brevo로 자동 폴백해.
+`MAIL_SIGNUP_DAILY_LIMIT`, `MAIL_LOGIN_DAILY_LIMIT`, `MAIL_DAILY_LIMIT`로 하루 발송 예산을 조절할 수 있어(기본 30/60/90).
+`TURNSTILE_SITE_KEY`와 `TURNSTILE_SECRET_KEY`를 함께 넣으면 가입에 Cloudflare Turnstile 캡차가 적용돼.
+`UPLOAD_CONCURRENCY`(기본 2)는 동시에 처리할 업로드 수야. Render 512MB에서는 2를 권장해.
+
 푸시를 쓰려면 VAPID 키가 실제로 설정되어 있어야 해. 키가 없다면 `npx web-push generate-vapid-keys`로 생성하고 Render 환경변수에 등록해.
 
 ## 데이터 안전
