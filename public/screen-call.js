@@ -736,7 +736,7 @@
 
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d", { alpha: false });
-    const stream = canvas.captureStream(12);
+    const stream = canvas.captureStream(15);
     const track = stream.getVideoTracks()[0];
     const image = new Image();
     let decoding = false;

@@ -127,7 +127,7 @@ public class MySocialScreenCapturePlugin: CAPPlugin, CAPBridgedPlugin, RPBroadca
 
     private func startFramePolling() {
         frameTimer?.invalidate()
-        frameTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
+        frameTimer = Timer.scheduledTimer(withTimeInterval: 0.10, repeats: true) { [weak self] _ in
             self?.readLatestFrame()
         }
     }

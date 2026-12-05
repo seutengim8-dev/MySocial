@@ -5,8 +5,8 @@ import UIKit
 
 final class MySocialScreenCaptureExtension: RPBroadcastSampleHandler {
     private let appGroup = "group.com.seutengim8.mysocial"
-    private let maximumEdge: CGFloat = 720
-    private let minimumFrameInterval: CFTimeInterval = 0.125
+    private let maximumEdge: CGFloat = 960
+    private let minimumFrameInterval: CFTimeInterval = 0.083
     private let imageContext = CIContext()
     private var lastFrameTime: CFTimeInterval = 0
 
@@ -39,7 +39,7 @@ final class MySocialScreenCaptureExtension: RPBroadcastSampleHandler {
         let scale = min(1, maximumEdge / max(image.extent.width, image.extent.height))
         let scaledImage = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         guard let cgImage = imageContext.createCGImage(scaledImage, from: scaledImage.extent),
-              let jpeg = UIImage(cgImage: cgImage).jpegData(compressionQuality: 0.45) else {
+              let jpeg = UIImage(cgImage: cgImage).jpegData(compressionQuality: 0.72) else {
             return
         }
 

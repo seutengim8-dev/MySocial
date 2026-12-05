@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);let me=null,users=[],searchResults=[],searchSeq=0,active=null,groups=[],activeGroup=null,poll,rtc=null,callId=null,callRole=null,remoteIceSeen=0,muted=false,seenIncoming=null;
-let pollBusy=false,lastPaintKey=null,conversationSnapshot=[];
+let pollBusy=false,lastPaintKey=null,lastPaintSignatures=new Map(),conversationSnapshot=[];
 async function api(url,opt={}){let r=await fetch(url,{...opt,headers:{"Content-Type":"application/json",...(opt.headers||{})}}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"요청 실패");return d}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function toast(t){$("toasts").textContent=t;$("toasts").className="toast";setTimeout(()=>$("toasts").className="",2500)}
@@ -82,13 +82,17 @@ async function choose(u){if(!u)return;openChat();active=u;activeGroup=null;$("ch
 async function chooseGroup(g){if(!g)return;openChat();activeGroup=g;active=null;$("chatTitle").textContent="👥 "+g.name;$("chatSub").textContent=g.members.length+"명";["friendBtn","blockBtn","reportBtn","callBtn"].forEach(x=>$(x).classList.add("hidden"));$("attachBtn").disabled=true;$("messageInput").disabled=$("sendBtn").disabled=false;await loadGroupMessages()}
 async function loadGroupMessages(preserveScroll=false){const group=activeGroup;if(!group)return;const d=await api(`/api/groups/${group.id}/messages`);if(activeGroup?.id!==group.id)return;paint(d.messages,true,preserveScroll)}
 async function loadDM(preserveScroll=false){const user=active;if(!user)return;const read=document.visibilityState==="visible"?"?read=1":"";const d=await api("/api/messages/"+user.id+read);if(active?.id!==user.id)return;paint(d.messages,false,preserveScroll)}
-function mediaHtml(file){if(!file||!file.url)return "";const u=esc(file.url),n=esc(file.name||"파일");const isImg=/\.(jpg|jpeg|png|gif|webp|heic|avif)(\?|$)/i.test(file.url)||/\.(jpg|jpeg|png|gif|webp|heic|avif)$/i.test(file.name||"");return isImg?`<br><a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="${n}" style="max-width:min(220px,70vw);max-height:220px;border-radius:12px;margin-top:6px;display:block;object-fit:cover"></a>`:`<br><a href="${u}" target="_blank" rel="noopener">📎 ${n}</a>`;}
+function mediaHtml(file){if(!file||!file.url)return "";const u=esc(file.url),n=esc(file.name||"파일"),raw=file.url;const isImg=/\.(jpg|jpeg|png|gif|webp|heic|avif)(\?|$)/i.test(raw)||/\.(jpg|jpeg|png|gif|webp|heic|avif)$/i.test(file.name||"")||/^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(raw);return isImg?`<br><a class="image-preview-frame" data-image-preview="${u}" data-image-name="${n}" href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="${n}" loading="lazy" decoding="async"></a>`:`<br><a href="${u}" target="_blank" rel="noopener">📎 ${n}</a>`;}
 function paint(rows,group=false,preserveScroll=false){
  const messageList=$("messages"),key=group?"group:"+activeGroup?.id:"user:"+active?.id;
+ const paintSignature=JSON.stringify(rows);
+ if(lastPaintSignatures.get(key)===paintSignature)return;
  const sameContext=key===lastPaintKey,wasAtBottom=messageList.scrollHeight-messageList.scrollTop-messageList.clientHeight<=48,oldScrollTop=messageList.scrollTop;
  messageList.innerHTML=rows.map(m=>`<div class="bubble ${(group?m.sender:m.from)===me.id?"mine":""}" data-mid="${m.id}">${m.deleted_at?"삭제된 메시지입니다":esc(m.content)}${m.file?mediaHtml(m.file):""}<time>${new Date(m.created_at).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"})}</time><div>${(m.reactions||[]).map(r=>`<button class="ghost mini" data-react="${m.id}" data-e="${r.emoji}">${r.emoji}</button>`).join("")}<button class="ghost mini" data-add="${m.id}">＋</button>${m.from===me.id?`<button class="ghost mini" data-edit="${m.id}">수정</button><button class="ghost mini" data-del="${m.id}">🗑️</button>`:""}</div></div>`).join("")||'<div class="empty">아직 메시지가 없어. 첫 메시지를 보내 봐!</div>';
  if(!preserveScroll||!sameContext||wasAtBottom)messageList.scrollTop=messageList.scrollHeight;else messageList.scrollTop=oldScrollTop;
  lastPaintKey=key;
+ lastPaintSignatures.set(key,paintSignature);
+ window.MySocialMediaPreview?.setup(messageList);
  document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{let e=prompt("반응 이모지","❤️");if(e)api(`/api/messages/${b.dataset.add}/react`,{method:"POST",body:JSON.stringify({emoji:e})}).then(loadDM)});
  document.querySelectorAll("[data-react]").forEach(b=>b.onclick=()=>api(`/api/messages/${b.dataset.react}/react`,{method:"POST",body:JSON.stringify({emoji:b.dataset.e})}).then(loadDM));
  document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>confirm("삭제할까?")&&api("/api/messages/"+b.dataset.del,{method:"DELETE"}).then(loadDM));

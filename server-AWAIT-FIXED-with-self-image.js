@@ -102,9 +102,22 @@ function detectUploadType(buf){
 async function storeUpload(file,expectedKind){
   const t=detectUploadType(file&&file.buffer);
   if(!t||t.kind!==expectedKind)throw new UploadError(expectedKind==="video"?"MP4 또는 WEBM 영상만 올릴 수 있어.":"JPG, PNG, GIF, WEBP 이미지만 올릴 수 있어.");
+  if(t.ext===".heic"&&!cloudinaryEnabled)throw new UploadError("HEIC 사진은 현재 서버 설정에서 미리보기 변환이 필요해.");
   if(t.kind==="image"&&file.buffer.length>10*1024*1024)throw new UploadError("이미지는 10MB까지 올릴 수 있어.");
   const base=path.basename(String(file.originalname||"upload")).replace(/\.[^.]*$/,"").slice(0,60)||"upload",name=base+t.ext;
-  if(cloudinaryEnabled)return new Promise((resolve,reject)=>{const stream=cloudinary.uploader.upload_stream({resource_type:t.kind,folder:"mysocial"},(err,result)=>err?reject(err):resolve({url:result.secure_url,name}));stream.end(file.buffer);});
+  if(cloudinaryEnabled)return new Promise((resolve,reject)=>{
+    const options={resource_type:t.kind,folder:"mysocial"};
+    if(t.kind==="image"&&[".heic",".heix",".avif"].includes(t.ext)){
+      options.eager=[{width:1600,height:1600,crop:"limit",quality:"auto:good",fetch_format:"jpg"}];
+      options.eager_async=false;
+    }
+    const stream=cloudinary.uploader.upload_stream(options,(err,result)=>{
+      if(err)return reject(err);
+      const preview=result.eager&&result.eager[0]&&result.eager[0].secure_url;
+      resolve({url:preview||result.secure_url,name});
+    });
+    stream.end(file.buffer);
+  });
   const filename=crypto.randomUUID()+t.ext;
   await fs.promises.writeFile(path.join(PUB,"uploads",filename),file.buffer,{flag:"wx"});
   return{url:"/uploads/"+filename,name};
