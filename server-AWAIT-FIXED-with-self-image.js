@@ -278,7 +278,7 @@ const signupLimiter=rateLimit({windowMs:60*60*1000,limit:10,standardHeaders:"dra
 const challengeLimiter=rateLimit({windowMs:15*60*1000,limit:60,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"요청이 너무 많아. 잠시 후 다시 시도해 줘."}});
 const adminEmails=new Set((process.env.ADMIN_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
 const reportLimiter=rateLimit({windowMs:60*60*1000,limit:20,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"신고를 너무 많이 보냈어. 잠시 후 다시 시도해 줘."}});
-const TERMS_VERSION="2026-11-29",APP_VERSION="4.7.4",CONTACT_EMAIL=(process.env.CONTACT_EMAIL||"").trim();
+const TERMS_VERSION="2026-11-29",APP_VERSION="4.7.5",CONTACT_EMAIL=(process.env.CONTACT_EMAIL||"").trim();
 if(production&&!CONTACT_EMAIL)console.warn("[경고] CONTACT_EMAIL 환경변수가 없어서 약관/개인정보 처리방침에 문의 이메일이 표시되지 않아. 공개 전에 꼭 설정해 줘.");
 if(production&&!adminEmails.size)console.warn("[경고] ADMIN_EMAILS 환경변수가 없어서 신고를 처리할 운영자 계정이 없어.");
 async function sendLoginCode(to,code,kind="login"){

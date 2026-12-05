@@ -65,6 +65,10 @@ test("client shows group invitations and gates chat behind friendship", () => {
   assert.match(client, /friendUsers\.map/);
 });
 
+test("switching back to a conversation repaints it even with cached messages", () => {
+  assert.match(client, /if\(lastPaintKey===key&&lastPaintSignatures\.get\(key\)===paintSignature\)return/);
+});
+
 test("Android CI builds a release APK with the published signing key", () => {
   assert.match(workflow, /assembleRelease/);
   assert.doesNotMatch(workflow, /assembleDebug/);

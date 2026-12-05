@@ -124,7 +124,8 @@ function mediaHtml(file){if(!file||!file.url)return "";const u=esc(file.url),n=e
 function paint(rows,group=false,preserveScroll=false){
  const messageList=$("messages"),key=group?"group:"+activeGroup?.id:"user:"+active?.id;
  const paintSignature=JSON.stringify(rows);
- if(lastPaintSignatures.get(key)===paintSignature)return;
+ // 화면에 다른 대화가 떠 있으면 캐시가 같아도 다시 그린다.
+ if(lastPaintKey===key&&lastPaintSignatures.get(key)===paintSignature)return;
  const sameContext=key===lastPaintKey,wasAtBottom=messageList.scrollHeight-messageList.scrollTop-messageList.clientHeight<=48,oldScrollTop=messageList.scrollTop;
  messageList.innerHTML=rows.map(m=>`<div class="bubble ${(group?m.sender:m.from)===me.id?"mine":""}" data-mid="${m.id}">${m.deleted_at?"삭제된 메시지입니다":esc(m.content)}${m.file?mediaHtml(m.file):""}<time>${new Date(m.created_at).toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"})}</time><div>${(m.reactions||[]).map(r=>`<button class="ghost mini" data-react="${m.id}" data-e="${r.emoji}">${r.emoji}</button>`).join("")}<button class="ghost mini" data-add="${m.id}">＋</button>${m.from===me.id?`<button class="ghost mini" data-edit="${m.id}">수정</button><button class="ghost mini" data-del="${m.id}">🗑️</button>`:""}</div></div>`).join("")||'<div class="empty">아직 메시지가 없어. 첫 메시지를 보내 봐!</div>';
  if(!preserveScroll||!sameContext||wasAtBottom)messageList.scrollTop=messageList.scrollHeight;else messageList.scrollTop=oldScrollTop;
