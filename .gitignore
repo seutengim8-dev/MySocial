@@ -13,3 +13,6 @@ public/uploads/
 *.key
 coverage/
 .nyc_output/
+
+# Firebase Android client config (local only)
+android/app/google-services.json
