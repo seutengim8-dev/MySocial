@@ -56,6 +56,8 @@ The Android bridge sends downscaled JPEG frames through the Capacitor bridge at 
 
 For the Android Chrome download button, publish a release-signed APK at `public/downloads/mysocial.apk`. The button is shown in Android Chrome and hidden in the native app and installed PWA. The download page reports when the APK is not uploaded yet. Detecting a separately installed APK while the user remains in Chrome requires Digital Asset Links configured for the release signing certificate.
 
+The mobile install button first uses the browser PWA installation prompt and adds MySocial to the phone's home screen. iPhone Safari shows manual “공유 → 홈 화면에 추가” instructions. The manifest has standalone display mode and 192px/512px icons, and the service worker caches the app shell for install/offline startup.
+
 ### iOS
 
 Full-device capture requires Apple's ReplayKit Broadcast Upload Extension; in-app `getDisplayMedia` cannot be assumed in a WKWebView.
