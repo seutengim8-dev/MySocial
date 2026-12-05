@@ -1,0 +1,146 @@
+name: Build Android APK
+
+# Actions 탭 -> "Build Android APK" -> Run workflow -> 서버 주소 입력 -> Run
+#
+# 이 버전은 저장소에 들어 있는 android/ 프로젝트(화면 공유 플러그인 포함)를 그대로 쓰고,
+# 패키지 이름만 Firebase(google-services.json)와 같은 com.seutengim.mysocial 로 맞춰서 빌드해.
+# 그 위에 수신 전화 벨소리/푸시 코드(apply-android-call.ps1)를 얹어.
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: "Render 서버 주소 (예: https://mysocial.onrender.com)"
+        required: true
+        type: string
+
+# 서명키를 Releases(signing-key)에 자동으로 저장/불러오려면 쓰기 권한이 필요해
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check inputs and files
+        shell: pwsh
+        env:
+          SERVER_URL: ${{ inputs.server_url }}
+        run: |
+          if ($env:SERVER_URL -notmatch '^https://') { throw "서버 주소는 https:// 로 시작해야 해." }
+          if (-not (Test-Path google-services.json)) { throw "저장소 맨 위에 google-services.json 파일이 없어. 업로드하고 다시 실행해줘." }
+          if (-not (Test-Path android/app/build.gradle)) { throw "저장소에 android/ 폴더가 없어." }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Match package name to Firebase (com.seutengim.mysocial)
+        shell: pwsh
+        run: |
+          $old = 'com.seutengim8.mysocial'
+          $new = 'com.seutengim.mysocial'
+          $oldDir = 'android/app/src/main/java/com/seutengim8/mysocial'
+          $newDir = 'android/app/src/main/java/com/seutengim/mysocial'
+
+          if (Test-Path $oldDir) {
+            New-Item -ItemType Directory -Force -Path $newDir | Out-Null
+            Get-ChildItem $oldDir -File | ForEach-Object { Move-Item $_.FullName $newDir -Force }
+            Remove-Item 'android/app/src/main/java/com/seutengim8' -Recurse -Force
+          }
+          if (-not (Test-Path (Join-Path $newDir 'MainActivity.java'))) { throw "MainActivity.java 를 못 찾았어." }
+
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          $files = Get-ChildItem android -Recurse -File -Include *.java,*.kt,*.gradle,*.xml,*.json,*.properties |
+            Where-Object { $_.FullName -notmatch '[\\/]build[\\/]' }
+          foreach ($f in $files) {
+            $t = [IO.File]::ReadAllText($f.FullName)
+            if ($t.Contains($old)) {
+              [IO.File]::WriteAllText($f.FullName, $t.Replace($old, $new), $utf8)
+              Write-Host "  패키지명 변경: $($f.FullName)"
+            }
+          }
+
+      - name: Write Capacitor config
+        shell: pwsh
+        run: |
+          if (Test-Path capacitor.config.ts) { Remove-Item capacitor.config.ts }
+          $cfg = [ordered]@{
+            appId   = 'com.seutengim.mysocial'
+            appName = 'MySocial'
+            webDir  = 'public'
+            server  = @{ androidScheme = 'https' }
+            plugins = @{ PushNotifications = @{ presentationOptions = @('badge', 'sound', 'alert') } }
+          }
+          $cfg | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 capacitor.config.json
+
+      - name: Add google-services.json
+        shell: pwsh
+        run: Copy-Item google-services.json android/app/google-services.json
+
+      - name: Apply call-ringing code
+        shell: pwsh
+        env:
+          SERVER_URL: ${{ inputs.server_url }}
+        run: ./apply-android-call.ps1 -ServerUrl $env:SERVER_URL
+
+      - name: Verify screen-share plugin is included
+        shell: pwsh
+        run: |
+          $dir = 'android/app/src/main/java/com/seutengim/mysocial'
+          foreach ($f in 'MainActivity.java','MySocialScreenCapturePlugin.java','MySocialScreenCaptureService.java','CallRingService.java') {
+            if (-not (Test-Path (Join-Path $dir $f))) { throw "$f 가 없어. 화면 공유/벨소리 코드가 빠졌어." }
+          }
+          if ((Get-Content (Join-Path $dir 'MainActivity.java') -Raw) -notmatch 'MySocialScreenCapturePlugin') { throw "MainActivity 에 화면 공유 플러그인 등록이 없어." }
+          if ((Get-Content android/app/build.gradle -Raw) -notmatch 'applicationId "com\.seutengim\.mysocial"') { throw "applicationId 가 com.seutengim.mysocial 이 아니야." }
+          if ((Get-Content android/app/src/main/AndroidManifest.xml -Raw) -notmatch 'MySocialScreenCaptureService') { throw "AndroidManifest 에 화면 캡처 서비스가 없어." }
+          Write-Host "확인 완료: 화면 공유 + 벨소리 + 푸시 모두 포함"
+
+      - name: Prepare signing key (자동 저장/재사용)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dir = Join-Path $HOME '.android'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $ks = Join-Path $dir 'debug.keystore'
+          gh release view signing-key --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host '저장된 서명키를 불러올게.'
+            gh release download signing-key --repo $env:GITHUB_REPOSITORY --pattern debug.keystore --dir $dir --clobber
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $ks)) { throw '서명키를 내려받지 못했어.' }
+          } else {
+            Write-Host '서명키가 아직 없어서 새로 만들어 저장할게. (처음 한 번만)'
+            keytool -genkeypair -keystore $ks -storetype JKS -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Android Debug,O=Android,C=US"
+            if ($LASTEXITCODE -ne 0) { throw '서명키 생성에 실패했어.' }
+            gh release create signing-key $ks --repo $env:GITHUB_REPOSITORY --title "signing-key (지우지 마)" --notes "APK 서명키야. 지우면 앱을 삭제하고 다시 설치해야 해." --prerelease
+            if ($LASTEXITCODE -ne 0) { throw '서명키 저장에 실패했어.' }
+          }
+          exit 0
+
+      - name: Bump versionCode
+        shell: pwsh
+        run: |
+          $p = Join-Path $PWD 'android/app/build.gradle'
+          $t = [IO.File]::ReadAllText($p)
+          $t = [regex]::Replace($t, 'versionCode\s+\d+', "versionCode $env:GITHUB_RUN_NUMBER")
+          [IO.File]::WriteAllText($p, $t, (New-Object System.Text.UTF8Encoding($false)))
+
+      - name: Build debug APK
+        shell: pwsh
+        working-directory: android
+        run: ./gradlew.bat assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mysocial-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
