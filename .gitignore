@@ -11,6 +11,10 @@ public/uploads/
 .idea/
 *.pem
 *.key
+*.jks
+*.keystore
+keystore.properties
+android/keystore.properties
 coverage/
 .nyc_output/
 

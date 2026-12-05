@@ -1,0 +1,84 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+
+const root = path.join(__dirname, "..");
+const server = fs.readFileSync(path.join(root, "server-AWAIT-FIXED-with-self-image.js"), "utf8");
+const client = fs.readFileSync(path.join(root, "public", "public-app-FIXED.js"), "utf8");
+const html = fs.readFileSync(path.join(root, "public", "index.html"), "utf8");
+const workflow = fs.readFileSync(path.join(root, ".github", "workflows", "build-android.yml"), "utf8");
+const gradle = fs.readFileSync(path.join(root, "android", "app", "build.gradle"), "utf8");
+
+test("server installs process-level rejection handlers and keeps push cleanup errors contained", () => {
+  assert.match(server, /process\.on\("unhandledRejection"/);
+  assert.match(server, /process\.on\("uncaughtException"/);
+  assert.match(server, /Web Push 정리 실패/);
+  assert.match(server, /FCM 정리 실패/);
+  assert.match(server, /await adminAudit\(q\.user,"report_status_changed"/);
+  assert.match(server, /await adminAudit\(q\.user,"reel_deleted"/);
+});
+
+test("direct messages and calls require an accepted friendship", () => {
+  const checks = server.match(/if\(!areFriends\(db\.friends,q\.user\.id,to\)\)return s\.status\(403\)/g) || [];
+  assert.equal(checks.length, 2);
+  assert.match(server, /친구가 된 후에만 메시지를 보낼 수 있어/);
+  assert.match(server, /친구가 된 후에만 통화할 수 있어/);
+  assert.match(server, /friend:areFriends\(db\.friends,q\.user\.id,u\.id\)/);
+});
+
+test("group creation sends invitations instead of forcing membership", () => {
+  assert.match(server, /members:\[q\.user\.id\],invites:createInvites\(invited/);
+  assert.doesNotMatch(server, /let members=\[q\.user\.id,\.\.\.invited\]/);
+  assert.match(server, /kind:"group-invite"/);
+  assert.match(server, /\/api\/groups\/:gid\/invite\/accept/);
+  assert.match(server, /\/api\/groups\/:gid\/invite\/decline/);
+  assert.match(server, /그룹을 만든 사람만 초대할 수 있어/);
+});
+
+test("registration collects a real birth date and rejects under-14 accounts", () => {
+  assert.match(server, /const birthDate=clean\(q\.body\.birthDate,10\),age=ageOn\(birthDate\)/);
+  assert.match(server, /if\(age<14\)return s\.status\(400\).*만 14세 이상/);
+  assert.match(server, /birth_date:c\.birth_date/);
+  assert.doesNotMatch(server, /over14!==true/);
+  assert.match(html, /id="birthDate" type="date"/);
+  assert.doesNotMatch(html, /id="agreeAge"/);
+  assert.match(client, /birthDate:\$\("birthDate"\)\.value/);
+});
+
+test("client shows group invitations and gates chat behind friendship", () => {
+  assert.match(html, /id="groupInvites"/);
+  assert.match(client, /renderGroupInvites/);
+  assert.match(client, /invite\/accept/);
+  assert.match(client, /invite\/decline/);
+  assert.match(client, /friendIds\.has\(u\.id\)/);
+  assert.match(client, /친구가 된 후에만 메시지와 통화/);
+  assert.match(client, /friendUsers\.map/);
+});
+
+test("Android CI builds a release APK with the published signing key", () => {
+  assert.match(workflow, /assembleRelease/);
+  assert.doesNotMatch(workflow, /assembleDebug/);
+  assert.doesNotMatch(workflow, /DEBUG_KEYSTORE/);
+  assert.match(workflow, /RELEASE_KEYSTORE_BASE64/);
+  assert.match(workflow, /RELEASE_STORE_PASSWORD/);
+  assert.match(workflow, /RELEASE_KEY_ALIAS/);
+  assert.match(workflow, /RELEASE_KEY_PASSWORD/);
+  assert.match(workflow, /apksigner/);
+  assert.match(workflow, /EXPECTED_CERT_SHA256/);
+  assert.match(workflow, /CN=Android Debug/);
+  assert.match(workflow, /app-release\.apk/);
+  assert.doesNotMatch(workflow, /storepass android|keypass android/);
+});
+
+test("Gradle only signs release builds when a release key is configured", () => {
+  assert.match(gradle, /signingConfigs\s*\{/);
+  assert.match(gradle, /system\.getenv|System\.getenv/);
+  assert.match(gradle, /RELEASE_KEYSTORE_FILE/);
+  assert.match(gradle, /RELEASE_KEY_ALIAS/);
+  assert.match(gradle, /if \(hasReleaseSigning\) signingConfig signingConfigs\.release/);
+  assert.equal(fs.existsSync(path.join(root, "make-keystore.yml")), false);
+  const ignore = fs.readFileSync(path.join(root, ".gitignore"), "utf8");
+  assert.match(ignore, /\*\.jks/);
+  assert.match(ignore, /keystore\.properties/);
+});
