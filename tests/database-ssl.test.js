@@ -5,13 +5,11 @@ const assert = require("node:assert/strict");
 const { Client } = require("pg");
 const { databasePoolConfig, databaseSslOption, resolveDatabaseSslMode } = require("../lib/database-ssl");
 
-test("Render requires TLS without a CA even when an incompatible mode is set", () => {
+test("Render requires TLS even when stale SSL mode or CA settings are present", () => {
   assert.equal(resolveDatabaseSslMode(undefined, true), "require");
   assert.equal(resolveDatabaseSslMode("", true), "require");
   assert.equal(resolveDatabaseSslMode("verify-full", true), "require");
   assert.equal(resolveDatabaseSslMode("disable", true), "require");
-  assert.equal(resolveDatabaseSslMode(undefined, true, "provider-ca"), undefined);
-  assert.equal(resolveDatabaseSslMode("verify-full", true, "provider-ca"), "verify-full");
   assert.equal(resolveDatabaseSslMode(undefined, false), undefined);
 
   const config = databasePoolConfig(
@@ -52,6 +50,12 @@ test("database TLS require mode keeps TLS but allows Render's self-signed certif
     "require"
   );
   assert.deepEqual(new Client(config).connectionParameters.ssl, {
+    rejectUnauthorized: false,
+  });
+});
+
+test("database TLS require mode ignores a configured CA", () => {
+  assert.deepEqual(databaseSslOption("require", { ca: "invalid-ca" }, "provider-ca"), {
     rejectUnauthorized: false,
   });
 });
