@@ -330,6 +330,6 @@ function createStorage({ pool, dataDir, log = console }) {
 let pool = null;
 if (process.env.DATABASE_URL) {
   const { Pool } = require("pg");
-  pool = new Pool({ ...databasePoolConfig(process.env.DATABASE_URL, process.env.DATABASE_SSL), max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 });
+  pool = new Pool({ ...databasePoolConfig(process.env.DATABASE_URL, process.env.DATABASE_SSL, process.env.DATABASE_SSL_CA), max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 });
 }
 module.exports = { ...createStorage({ pool, dataDir: path.join(__dirname, "data") }), createStorage };
