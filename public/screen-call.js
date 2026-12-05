@@ -802,6 +802,15 @@
     const context = canvas.getContext("2d", { alpha: false });
     const stream = canvas.captureStream(15);
     const track = stream.getVideoTracks()[0];
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    let audioContext = null;
+    let audioDestination = null;
+    let audioAccepting = false;
+    let systemAudioAvailable = false;
+    let nativeAudioTrack = null;
+    let audioSchedule = 0;
+    let resolveAudioState;
+    const audioState = new Promise((resolve) => { resolveAudioState = resolve; });
     const image = new Image();
     let decoding = false;
     let hasFrame = false;
@@ -815,12 +824,35 @@
     const cleanup = async () => {
       if (cleanedUp) return;
       cleanedUp = true;
+      audioAccepting = false;
+      if (nativeAudioTrack && nativeAudioTrack.readyState !== "ended") {
+        nativeAudioTrack.stop();
+      }
+      nativeAudioTrack = null;
       for (const listener of listeners) {
         try { await listener.remove(); } catch (_) {}
       }
       try { await plugin.stop(); } catch (e) { console.warn("[screen] native capture stop failed", e); }
+      if (audioContext) {
+        try { await audioContext.close(); } catch (_) {}
+        audioContext = null;
+      }
     };
     const listeners = [];
+
+    if (typeof AudioContextConstructor === "function") {
+      try {
+        audioContext = new AudioContextConstructor();
+        audioDestination = audioContext.createMediaStreamDestination();
+        audioSchedule = audioContext.currentTime;
+        audioContext.resume().catch((error) =>
+          console.warn("[screen] native audio context could not resume", error)
+        );
+      } catch (_) {
+        audioContext = null;
+        audioDestination = null;
+      }
+    }
 
     const timeout = setTimeout(() => {
       if (!hasFrame) rejectFirstFrame(new Error("화면 공유 승인이 시간 초과됐어. 다시 시도해줘."));
@@ -864,11 +896,60 @@
         if (!hasFrame) rejectFirstFrame(error);
         else hangupScreen(error.message);
       }));
+      listeners.push(await plugin.addListener("audioState", (event) => {
+        const available = !!(event && event.available && audioDestination);
+        systemAudioAvailable = available;
+        audioAccepting = available;
+        if (!available && nativeAudioTrack) {
+          nativeAudioTrack.stop();
+          nativeAudioTrack = null;
+        }
+        resolveAudioState(available);
+      }));
+      listeners.push(await plugin.addListener("audioFrame", (frame) => {
+        if (!audioAccepting || !audioContext || !audioDestination ||
+            !frame || typeof frame.data !== "string") return;
+        try {
+          const binary = atob(frame.data);
+          const decoded = getAudioTools().decodePcmFrame(frame, binary);
+          if (!decoded) return;
+          const audioBuffer = audioContext.createBuffer(
+            decoded.channelData.length,
+            decoded.channelData[0].length,
+            decoded.sampleRate
+          );
+          for (let channel = 0; channel < decoded.channelData.length; channel++) {
+            audioBuffer.copyToChannel(decoded.channelData[channel], channel);
+          }
+          const source = audioContext.createBufferSource();
+          source.buffer = audioBuffer;
+          source.connect(audioDestination);
+          const startAt = Math.max(audioContext.currentTime + 0.02, audioSchedule);
+          source.start(startAt);
+          audioSchedule = startAt + audioBuffer.duration;
+        } catch (error) {
+          console.warn("[screen] native system audio frame failed", error);
+        }
+      }));
 
       await Promise.race([
         plugin.start().then(() => firstFrame),
         firstFrame,
       ]);
+      let audioStateTimer;
+      const hasSystemAudio = await Promise.race([
+        audioState,
+        new Promise((resolve) => { audioStateTimer = setTimeout(() => resolve(false), 1500); }),
+      ]);
+      clearTimeout(audioStateTimer);
+      if (hasSystemAudio && systemAudioAvailable && audioDestination) {
+        nativeAudioTrack = audioDestination.stream.getAudioTracks()[0];
+        stream.addTrack(nativeAudioTrack);
+      } else if (audioContext) {
+        try { await audioContext.close(); } catch (_) {}
+        audioContext = null;
+        audioDestination = null;
+      }
       const stop = track.stop.bind(track);
       track.stop = () => {
         void cleanup();

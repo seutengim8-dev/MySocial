@@ -1,9 +1,11 @@
 package com.seutengim8.mysocial;
 
 import android.app.Activity;
+import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.media.projection.MediaProjectionManager;
+import android.os.Build;
 import android.util.Base64;
 
 import androidx.activity.result.ActivityResult;
@@ -13,11 +15,18 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
-@CapacitorPlugin(name = "MySocialScreenCapture")
+@CapacitorPlugin(
+        name = "MySocialScreenCapture",
+        permissions = @Permission(strings = { Manifest.permission.RECORD_AUDIO }, alias = "audioCapture")
+)
 public class MySocialScreenCapturePlugin extends Plugin {
+    private static final String AUDIO_CAPTURE_PERMISSION = "audioCapture";
     private volatile boolean captureStarted;
 
     @PluginMethod
@@ -27,6 +36,21 @@ public class MySocialScreenCapturePlugin extends Plugin {
             return;
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                getPermissionState(AUDIO_CAPTURE_PERMISSION) != PermissionState.GRANTED) {
+            requestPermissionForAlias(AUDIO_CAPTURE_PERMISSION, call, "audioCapturePermissionResult");
+            return;
+        }
+
+        requestScreenCapture(call);
+    }
+
+    @PermissionCallback
+    private void audioCapturePermissionResult(PluginCall call) {
+        requestScreenCapture(call);
+    }
+
+    private void requestScreenCapture(PluginCall call) {
         MediaProjectionManager manager = (MediaProjectionManager) getContext()
                 .getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         if (manager == null) {
@@ -51,6 +75,18 @@ public class MySocialScreenCapturePlugin extends Plugin {
             payload.put("width", width);
             payload.put("height", height);
             notifyListeners("frame", payload);
+        };
+        ScreenCaptureEvents.onAudioFrame = (bytes, sampleRate, channels) -> {
+            JSObject payload = new JSObject();
+            payload.put("data", Base64.encodeToString(bytes, Base64.NO_WRAP));
+            payload.put("sampleRate", sampleRate);
+            payload.put("channels", channels);
+            notifyListeners("audioFrame", payload);
+        };
+        ScreenCaptureEvents.onAudioState = available -> {
+            JSObject payload = new JSObject();
+            payload.put("available", available);
+            notifyListeners("audioState", payload);
         };
         ScreenCaptureEvents.onEnded = () -> {
             captureStarted = false;

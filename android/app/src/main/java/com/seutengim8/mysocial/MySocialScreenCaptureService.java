@@ -12,9 +12,13 @@ import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
 import android.media.Image;
 import android.media.ImageReader;
 import android.media.projection.MediaProjection;
+import android.media.AudioPlaybackCaptureConfiguration;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Handler;
@@ -24,8 +28,10 @@ import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.WindowManager;
+import android.content.pm.PackageManager;
 
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 
 import java.io.ByteArrayOutputStream;
 import java.util.concurrent.ExecutorService;
@@ -40,7 +46,17 @@ final class ScreenCaptureEvents {
         void onMessage(String message);
     }
 
+    interface AudioFrameListener {
+        void onAudioFrame(byte[] frame, int sampleRate, int channels);
+    }
+
+    interface AudioStateListener {
+        void onAudioState(boolean available);
+    }
+
     static volatile FrameListener onFrame;
+    static volatile AudioFrameListener onAudioFrame;
+    static volatile AudioStateListener onAudioState;
     static volatile Runnable onEnded;
     static volatile MessageListener onError;
 
@@ -48,6 +64,8 @@ final class ScreenCaptureEvents {
 
     static void clear() {
         onFrame = null;
+        onAudioFrame = null;
+        onAudioState = null;
         onEnded = null;
         onError = null;
     }
@@ -68,6 +86,9 @@ public class MySocialScreenCaptureService extends Service {
     private HandlerThread imageThread;
     private Handler imageHandler;
     private ExecutorService encoder;
+    private AudioRecord playbackAudio;
+    private Thread playbackAudioThread;
+    private volatile boolean playbackAudioRunning;
     private long lastFrameAt;
     private boolean stopping;
 
@@ -177,6 +198,90 @@ public class MySocialScreenCaptureService extends Service {
         if (virtualDisplay == null) {
             throw new IllegalStateException("화면 캡처 디스플레이를 만들지 못했어.");
         }
+        startPlaybackAudioCapture();
+    }
+
+    private void startPlaybackAudioCapture() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED) {
+            notifyAudioState(false);
+            return;
+        }
+
+        AudioRecord recorder = null;
+        try {
+            AudioPlaybackCaptureConfiguration captureConfig =
+                    new AudioPlaybackCaptureConfiguration.Builder(projection)
+                            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                            .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                            .build();
+            AudioFormat format = new AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(24000)
+                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                    .build();
+            int minimumBufferSize = AudioRecord.getMinBufferSize(
+                    24000,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT);
+            if (minimumBufferSize <= 0) {
+                throw new IllegalStateException("시스템 오디오 입력을 초기화하지 못했어.");
+            }
+
+            recorder = new AudioRecord.Builder()
+                    .setAudioPlaybackCaptureConfig(captureConfig)
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(Math.max(minimumBufferSize, 4096))
+                    .build();
+            if (recorder.getState() != AudioRecord.STATE_INITIALIZED) {
+                throw new IllegalStateException("시스템 오디오 캡처를 시작할 수 없어.");
+            }
+            recorder.startRecording();
+            if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                throw new IllegalStateException("시스템 오디오 캡처가 시작되지 않았어.");
+            }
+
+            playbackAudio = recorder;
+            playbackAudioRunning = true;
+            notifyAudioState(true);
+            AudioRecord activeRecorder = recorder;
+            playbackAudioThread = new Thread(() -> readPlaybackAudio(activeRecorder), "MySocialPlaybackAudio");
+            playbackAudioThread.start();
+        } catch (SecurityException | IllegalStateException | IllegalArgumentException error) {
+            Log.i("MySocialScreenCapture", "System audio capture unavailable", error);
+            if (recorder != null) {
+                recorder.release();
+            }
+            notifyAudioState(false);
+        }
+    }
+
+    private void readPlaybackAudio(AudioRecord recorder) {
+        byte[] buffer = new byte[960];
+        while (playbackAudioRunning && !Thread.currentThread().isInterrupted()) {
+            int bytesRead = recorder.read(buffer, 0, buffer.length);
+            if (bytesRead < 0) {
+                Log.i("MySocialScreenCapture", "System audio capture read failed: " + bytesRead);
+                playbackAudioRunning = false;
+                notifyAudioState(false);
+                break;
+            }
+            if (bytesRead == 0) {
+                continue;
+            }
+            int alignedLength = bytesRead & ~1;
+            if (alignedLength == 0) continue;
+            byte[] frame = new byte[alignedLength];
+            System.arraycopy(buffer, 0, frame, 0, alignedLength);
+            ScreenCaptureEvents.AudioFrameListener listener = ScreenCaptureEvents.onAudioFrame;
+            if (listener != null) listener.onAudioFrame(frame, 24000, 1);
+        }
+    }
+
+    private void notifyAudioState(boolean available) {
+        ScreenCaptureEvents.AudioStateListener listener = ScreenCaptureEvents.onAudioState;
+        if (listener != null) listener.onAudioState(available);
     }
 
     private void onImageAvailable(ImageReader source) {
@@ -252,6 +357,7 @@ public class MySocialScreenCaptureService extends Service {
         }
         stopping = true;
 
+        stopPlaybackAudioCapture();
         if (virtualDisplay != null) {
             virtualDisplay.release();
             virtualDisplay = null;
@@ -286,6 +392,30 @@ public class MySocialScreenCaptureService extends Service {
             }
         }
         stopping = false;
+    }
+
+    private void stopPlaybackAudioCapture() {
+        playbackAudioRunning = false;
+        AudioRecord recorder = playbackAudio;
+        playbackAudio = null;
+        if (recorder != null) {
+            try {
+                recorder.stop();
+            } catch (IllegalStateException ignored) {
+                // The recorder may not have reached the recording state.
+            }
+        }
+        Thread thread = playbackAudioThread;
+        playbackAudioThread = null;
+        if (thread != null && thread != Thread.currentThread()) {
+            thread.interrupt();
+            try {
+                thread.join(250);
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        if (recorder != null) recorder.release();
     }
 
     @Override

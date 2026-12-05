@@ -1,4 +1,4 @@
-const CACHE_NAME = "mysocial-pwa-v4";
+const CACHE_NAME = "mysocial-pwa-v5";
 const CORE_ASSETS = [
   "/",
   "/index.html",

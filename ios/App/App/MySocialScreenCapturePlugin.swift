@@ -34,6 +34,7 @@ public class MySocialScreenCapturePlugin: CAPPlugin, CAPBridgedPlugin, RPBroadca
         }
         try? FileManager.default.removeItem(at: container.appendingPathComponent("screen-frame.jpg"))
         try? FileManager.default.removeItem(at: container.appendingPathComponent("screen-state"))
+        clearAudioQueue(in: container)
 
         pendingStartCall = call
         bridge?.saveCall(call)
@@ -85,6 +86,7 @@ public class MySocialScreenCapturePlugin: CAPPlugin, CAPBridgedPlugin, RPBroadca
                 self.endedStateSent = false
                 self.lastFrameDate = nil
                 self.startFramePolling()
+                self.notifyListeners("audioState", data: ["available": true])
                 self.finishStart(call, error: nil)
             }
         }
@@ -95,6 +97,10 @@ public class MySocialScreenCapturePlugin: CAPPlugin, CAPBridgedPlugin, RPBroadca
         frameTimer = nil
         guard let controller = broadcastController, controller.isBroadcasting else {
             broadcastController = nil
+            if let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
+                clearAudioQueue(in: container)
+            }
+            notifyListeners("audioState", data: ["available": false])
             call.resolve()
             return
         }
@@ -103,6 +109,10 @@ public class MySocialScreenCapturePlugin: CAPPlugin, CAPBridgedPlugin, RPBroadca
         controller.finishBroadcast { [weak self] error in
             DispatchQueue.main.async {
                 self?.broadcastController = nil
+                self?.notifyListeners("audioState", data: ["available": false])
+                if let self, let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: self.appGroup) {
+                    self.clearAudioQueue(in: container)
+                }
                 call.keepAlive = false
                 self?.bridge?.releaseCall(call)
                 if let error {
@@ -144,16 +154,74 @@ public class MySocialScreenCapturePlugin: CAPPlugin, CAPBridgedPlugin, RPBroadca
             lastFrameDate = modified
             notifyListeners("frame", data: ["data": data.base64EncodedString()])
         }
+        readLatestAudio(in: container)
 
         let stateURL = container.appendingPathComponent("screen-state")
         if !endedStateSent,
            let state = try? String(contentsOf: stateURL, encoding: .utf8),
            state == "ended" {
             endedStateSent = true
+            notifyListeners("audioState", data: ["available": false])
             frameTimer?.invalidate()
             frameTimer = nil
             broadcastController = nil
+            clearAudioQueue(in: container)
             notifyListeners("ended", data: [:])
+        }
+    }
+
+    private func readLatestAudio(in container: URL) {
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: container,
+            includingPropertiesForKeys: nil
+        ) else {
+            return
+        }
+        let audioFiles = files
+            .filter { $0.lastPathComponent.hasPrefix("screen-audio-") }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for file in audioFiles.prefix(8) {
+            guard let packet = try? Data(contentsOf: file), packet.count > 8 else {
+                try? FileManager.default.removeItem(at: file)
+                continue
+            }
+            let sampleRate = UInt32(packet[0]) |
+                (UInt32(packet[1]) << 8) |
+                (UInt32(packet[2]) << 16) |
+                (UInt32(packet[3]) << 24)
+            let channels = Int(packet[4])
+            let bitsPerSample = Int(packet[5])
+            let flags = packet[6]
+            let bytesPerSample = bitsPerSample / 8
+            let audioData = packet.dropFirst(8)
+            let bytesPerFrame = bytesPerSample * channels
+            guard sampleRate > 0, channels > 0, bytesPerSample > 0,
+                  bytesPerFrame > 0, audioData.count >= bytesPerFrame else {
+                try? FileManager.default.removeItem(at: file)
+                continue
+            }
+            notifyListeners("audioFrame", data: [
+                "data": Data(audioData).base64EncodedString(),
+                "sampleRate": Int(sampleRate),
+                "channels": channels,
+                "bitsPerSample": bitsPerSample,
+                "isFloat": (flags & 1) != 0,
+                "nonInterleaved": (flags & 2) != 0,
+                "bigEndian": (flags & 4) != 0
+            ])
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    private func clearAudioQueue(in container: URL) {
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: container,
+            includingPropertiesForKeys: nil
+        ) else {
+            return
+        }
+        for file in files where file.lastPathComponent.hasPrefix("screen-audio-") {
+            try? FileManager.default.removeItem(at: file)
         }
     }
 

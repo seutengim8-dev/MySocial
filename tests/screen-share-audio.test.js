@@ -6,6 +6,7 @@ const {
   applySource,
   availableSources,
   collectSources,
+  decodePcmFrame,
   initialSource,
   nextSource,
   sourceLabel,
@@ -54,4 +55,33 @@ test("ended audio tracks are not offered as switchable sources", () => {
     microphone: [track()],
   };
   assert.deepEqual(availableSources(sources), ["microphone"]);
+});
+
+test("PCM16 system audio frames decode as normalized mono samples", () => {
+  const binary = String.fromCharCode(0x00, 0x40, 0x00, 0x80);
+  const decoded = decodePcmFrame({ sampleRate: 24000, channels: 1 }, binary);
+
+  assert.equal(decoded.sampleRate, 24000);
+  assert.deepEqual(Array.from(decoded.channelData[0]), [0.5, -1]);
+});
+
+test("planar big-endian float audio frames preserve their channels", () => {
+  const bytes = new Uint8Array(16);
+  const view = new DataView(bytes.buffer);
+  view.setFloat32(0, 0.25, false);
+  view.setFloat32(4, -0.5, false);
+  view.setFloat32(8, -1, false);
+  view.setFloat32(12, 0.5, false);
+  const binary = String.fromCharCode(...bytes);
+  const decoded = decodePcmFrame({
+    sampleRate: 48000,
+    channels: 2,
+    bitsPerSample: 32,
+    isFloat: true,
+    nonInterleaved: true,
+    bigEndian: true,
+  }, binary);
+
+  assert.deepEqual(Array.from(decoded.channelData[0]), [0.25, -0.5]);
+  assert.deepEqual(Array.from(decoded.channelData[1]), [-1, 0.5]);
 });
