@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("crypto");
-const { buildIceServers } = require("../lib/rtc-config");
+const { buildIceServers, isMeteredTurnUrl } = require("../lib/rtc-config");
 
 test("buildIceServers returns STUN servers without an unconfigured public TURN fallback", () => {
   const servers = buildIceServers();
@@ -45,6 +45,20 @@ test("buildIceServers adds TCP and TLS fallbacks for Metered relay ports", () =>
     username: "configured-user",
     credential: "configured-credential",
   });
+});
+
+test("isMeteredTurnUrl recognizes only the Metered relay host", () => {
+  assert.equal(isMeteredTurnUrl("turn:global.relay.metered.ca:80"), true);
+  assert.equal(isMeteredTurnUrl("turns:global.relay.metered.ca:443?transport=tcp"), true);
+  assert.equal(isMeteredTurnUrl("turn:relay.example.test:3478"), false);
+});
+
+test("buildIceServers refuses to use TURN_SECRET for Metered URLs", () => {
+  assert.throws(() => buildIceServers({
+    turnUrls: "turn:global.relay.metered.ca:80",
+    turnSecret: "coturn-secret",
+    userId: "user-123",
+  }), { code: "METERED_TURN_CREDENTIALS_REQUIRED" });
 });
 
 test("buildIceServers creates expiring credentials from the server-only TURN secret", () => {

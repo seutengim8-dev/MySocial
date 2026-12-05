@@ -37,6 +37,7 @@
   let screenTurnConfigured = false;
   let screenTurnPortOne = false;
   let screenTurnIceError = null;
+  let screenTurnConfigError = null;
   let outgoingScreenShareAllowed = true;
   let sharePreferenceLoaded = false;
   let outgoingScreenShareStarting = false;
@@ -683,6 +684,9 @@
   }
 
   function connectionFailureMessage() {
+    if (screenTurnConfigError === "METERED_TURN_CREDENTIALS_REQUIRED") {
+      return "Metered TURN에는 TURN_USERNAME과 TURN_CREDENTIAL이 필요해. TURN_SECRET만으로는 인증할 수 없어.";
+    }
     if (screenTurnPortOne) {
       return "TURN 포트가 1로 설정돼 있어. Metered 주소의 포트 80/443으로 바꿔줘.";
     }
@@ -713,6 +717,7 @@
     screenTurnConfigured = false;
     screenTurnPortOne = false;
     screenTurnIceError = null;
+    screenTurnConfigError = null;
     try {
       const remote = await api("/api/rtc/config");
       if (remote && Array.isArray(remote.iceServers) && remote.iceServers.length) {
@@ -724,9 +729,12 @@
           iceServers: [...remote.iceServers, ...cfg.iceServers],
         };
       }
-    } catch (_) {
+    } catch (e) {
       screenTurnConfigured = false;
       screenTurnPortOne = false;
+      if (e && e.message === "METERED_TURN_CREDENTIALS_REQUIRED") {
+        screenTurnConfigError = e.message;
+      }
     }
     return cfg;
   }

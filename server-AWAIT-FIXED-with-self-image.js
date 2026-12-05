@@ -248,14 +248,19 @@ app.post("/api/logout",(q,s)=>q.session.destroy(()=>s.json({ok:true})));
 app.get("/api/me",(q,s)=>auth(q,s,async()=>s.json({user:safe(q.user)})));
 app.get("/api/push/public-key",(q,s)=>s.json({enabled:vapidReady,publicKey:vapidReady?process.env.VAPID_PUBLIC_KEY:null}));
 app.get("/api/rtc/config",(q,s)=>auth(q,s,async()=>{
-  const iceServers=buildIceServers({
-    turnUrls:process.env.TURN_URLS,
-    turnSecret:process.env.TURN_SECRET,
-    turnUsername:process.env.TURN_USERNAME,
-    turnCredential:process.env.TURN_CREDENTIAL,
-    userId:q.user.id,
-  });
-  s.json({iceServers});
+  try{
+    const iceServers=buildIceServers({
+      turnUrls:process.env.TURN_URLS,
+      turnSecret:process.env.TURN_SECRET,
+      turnUsername:process.env.TURN_USERNAME,
+      turnCredential:process.env.TURN_CREDENTIAL,
+      userId:q.user.id,
+    });
+    s.json({iceServers});
+  }catch(e){
+    if(e.code==="METERED_TURN_CREDENTIALS_REQUIRED")return s.status(503).json({error:e.code});
+    throw e;
+  }
 }));
 app.post("/api/push/subscribe",pushLimiter,(q,s)=>auth(q,s,async()=>{if(!vapidReady)return s.status(503).json({error:"서버 푸시 설정이 아직 완료되지 않았어."});const sub=q.body.subscription;if(!sub||!pushEndpointOk(sub.endpoint)||!sub.keys||typeof sub.keys.p256dh!=="string"||typeof sub.keys.auth!=="string")return s.status(400).json({error:"푸시 구독 정보가 올바르지 않아."});if(db.pushSubscriptions.filter(x=>x.user===q.user.id&&x.subscription?.endpoint!==sub.endpoint).length>=10)return s.status(400).json({error:"푸시를 등록한 기기가 너무 많아."});db.pushSubscriptions=db.pushSubscriptions.filter(x=>!(x.user===q.user.id&&x.subscription?.endpoint===sub.endpoint));db.pushSubscriptions.push({id:id(),user:q.user.id,subscription:sub,created_at:now()});await save("pushSubscriptions");s.json({ok:true})}));
 app.delete("/api/push/subscribe",(q,s)=>auth(q,s,async()=>{const endpoint=q.body.endpoint;db.pushSubscriptions=db.pushSubscriptions.filter(x=>!(x.user===q.user.id&&x.subscription?.endpoint===endpoint));await save("pushSubscriptions");s.json({ok:true})}));
