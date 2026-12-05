@@ -3,15 +3,19 @@
 
   function getPlugin() {
     const capacitor = root.Capacitor;
-    if (typeof capacitor?.isNativePlatform !== "function" || !capacitor.isNativePlatform()) {
-      return null;
-    }
+    if (!capacitor) return null;
+    const hasNativeBridge =
+      typeof capacitor.nativePromise === "function" &&
+      typeof capacitor.addListener === "function";
+    const isNative =
+      capacitor.isNative === true ||
+      (typeof capacitor.isNativePlatform === "function" && capacitor.isNativePlatform()) ||
+      hasNativeBridge;
+    if (!isNative) return null;
 
     const registeredPlugin = capacitor.Plugins?.[pluginName];
     if (registeredPlugin) return registeredPlugin;
-    if (typeof capacitor.nativePromise !== "function" || typeof capacitor.addListener !== "function") {
-      return null;
-    }
+    if (!hasNativeBridge) return null;
 
     return {
       start: () => capacitor.nativePromise(pluginName, "start"),

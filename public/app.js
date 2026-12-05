@@ -15,6 +15,9 @@
   function loadScreenCall() {
     load("/screen-call.js");
   }
-  load("/native-screen-capture-bridge.js", loadScreenCall, loadScreenCall);
+  function loadScreenAudio() {
+    load("/screen-share-audio.js", loadScreenCall, loadScreenCall);
+  }
+  load("/native-screen-capture-bridge.js", loadScreenAudio, loadScreenAudio);
   load("/app-download.js");
 })();
