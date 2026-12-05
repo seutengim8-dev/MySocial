@@ -55,6 +55,12 @@
   let groupSessions = [];
   let remoteVideoStream = null;
   let remoteAudioStream = null;
+  let localSharing = false;
+  let localShareSenders = [];
+  let negotiationArmed = false;
+  let makingOffer = false;
+  let seenSignals = new Set();
+  let signalBusy = false;
   let incoming = null;
   let starting = false;
   let startSeq = 0;
@@ -363,7 +369,7 @@
       "#screenStage .ss-body{position:relative;flex:1;min-height:0;background:#050914;display:grid;place-items:center}",
       "#screenStage video#remoteVideo{width:100%;height:100%;object-fit:contain;background:#000;display:none}",
       "#screenStage #localScreenPreview{position:absolute;right:10px;bottom:10px;width:30%;max-width:240px;border-radius:10px;border:2px solid var(--line);background:#000;display:none;z-index:2}",
-      "#screenStage.ss-sender #localScreenPreview{position:static;width:100%;max-width:none;height:100%;border:0;border-radius:0;object-fit:contain}",
+      "#screenStage.ss-solo #localScreenPreview{position:static;width:100%;max-width:none;height:100%;border:0;border-radius:0;object-fit:contain}",
       "#screenStage .ss-wait{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);text-align:center;padding:20px;pointer-events:none}",
       "#screenStage .ss-end{background:linear-gradient(120deg,#e5484d,#c93b64)}",
       /* 전체화면일 때 커서 숨김(산데비스탄) 방지 + 컨트롤 유지 */
@@ -400,6 +406,7 @@
       '<div class="ss-head">' +
       '<div><strong id="ssTitle"></strong><div id="ssStatus" class="sub"></div></div>' +
       '<div class="actions">' +
+      '<button id="ssShare" class="ghost mini hidden" type="button">🖥️ 내 화면도 공유</button>' +
       '<button id="ssSound" class="ghost mini hidden" type="button">🔊 소리 켜기</button>' +
       '<button id="ssMute" class="ghost mini hidden" type="button">🔊 컴퓨터 소리</button>' +
       '<button id="ssWide" class="ghost mini" type="button" title="채팅 영역 넓히기/줄이기">↔ 비율</button>' +
@@ -429,6 +436,7 @@
       } catch (_) {}
     };
     $("ssMute").onclick = toggleAudioSource;
+    $("ssShare").onclick = toggleLocalShare;
     $("ssSound").onclick = async () => {
       const a = $("screenRemoteAudio");
       try { if (a) await a.play(); $("ssSound").classList.add("hidden"); } catch (_) { toast("소리 재생을 허용해 줘."); }
@@ -448,12 +456,9 @@
     $("ssTitle").textContent = title;
     setStatus(status);
     st.classList.remove("hidden");
-    st.classList.toggle("ss-sender", role === "sender");
-    const wait = $("ssWait");
-    if (wait) {
-      wait.style.display = role === "sender" ? "none" : "grid";
-      wait.textContent = "화면을 불러오는 중...";
-    }
+    if ($("ssWait")) $("ssWait").textContent = "화면을 불러오는 중...";
+    updateStageLayout();
+    updateShareButton();
     if ($("ssMute")) {
       setAudioSource(activeAudioSource);
       $("ssMute").classList.toggle(
@@ -477,6 +482,168 @@
       if (document.fullscreenElement) document.exitFullscreen();
       else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
     } catch (_) {}
+  }
+
+  /* ---------- 1:1 양방향 화면 공유 ---------- */
+  function updateStageLayout() {
+    const st = $("screenStage");
+    if (!st) return;
+    const hasRemote = !!(remoteVideoStream && remoteVideoStream.getVideoTracks().some((t) => t.readyState === "live"));
+    const hasLocal = !!(screenStream && screenStream.getVideoTracks().some((t) => t.readyState === "live"));
+    st.classList.toggle("ss-solo", !hasRemote && hasLocal);
+    const wait = $("ssWait");
+    if (wait) wait.style.display = hasRemote || hasLocal ? "none" : "grid";
+  }
+
+  function updateShareButton() {
+    const b = $("ssShare");
+    if (!b) return;
+    b.classList.toggle("hidden", !(screenCallId && screenRole === "callee"));
+    b.textContent = localSharing ? "🛑 내 화면 공유 중지" : "🖥️ 내 화면도 공유";
+  }
+
+  function applySenderQuality(pc) {
+    if (!pc) return;
+    for (const sender of pc.getSenders()) {
+      const track = sender.track;
+      if (!track || track.kind !== "video") continue;
+      try { track.contentHint = "detail"; } catch (_) {}
+      try {
+        const params = sender.getParameters();
+        if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+        params.encodings[0].maxBitrate = Math.max(params.encodings[0].maxBitrate || 0, 6000000);
+        params.encodings[0].maxFramerate = 30;
+        params.degradationPreference = "maintain-resolution";
+        sender.setParameters(params).catch(() => {});
+      } catch (_) {}
+    }
+  }
+
+  async function postSdp(type, desc) {
+    if (!screenCallId || !desc) return;
+    await api(`/api/calls/${screenCallId}/sdp`, {
+      method: "POST",
+      body: JSON.stringify({ type, sdp: { type: desc.type, sdp: desc.sdp } }),
+    });
+  }
+
+  function armNegotiation() {
+    if (!screenRtc || negotiationArmed) return;
+    const pc = screenRtc;
+    negotiationArmed = true;
+    pc.onnegotiationneeded = async () => {
+      if (!negotiationArmed || pc !== screenRtc || pc.signalingState !== "stable") return;
+      try {
+        makingOffer = true;
+        await pc.setLocalDescription(await pc.createOffer());
+        await postSdp("offer", pc.localDescription);
+        setStatus("내 화면 연결 중...");
+      } catch (e) {
+        console.warn("[screen] renegotiation failed", e);
+      } finally {
+        makingOffer = false;
+      }
+    };
+  }
+
+  async function processSignals(list) {
+    if (signalBusy || !screenRtc) return;
+    const pc = screenRtc;
+    signalBusy = true;
+    try {
+      for (const signal of list) {
+        if (!signal || !signal.id || seenSignals.has(signal.id)) continue;
+        seenSignals.add(signal.id);
+        if (signal.from === gMe()?.id) continue;
+        if (signal.type === "answer") {
+          if (pc.signalingState === "have-local-offer") {
+            await pc.setRemoteDescription(signal.sdp);
+            applySenderQuality(pc);
+            setStatus(localSharing ? "서로 화면 공유 중" : "화면 공유 중 · 연결됨");
+          }
+          continue;
+        }
+        if (signal.type !== "offer") continue;
+        const collision = makingOffer || pc.signalingState !== "stable";
+        // 초대한 쪽(impolite)이 자기 offer를 유지하고, 받은 쪽(polite)이 rollback 후 응답한다.
+        if (collision && screenRole === "caller") continue;
+        if (collision) {
+          try { await pc.setLocalDescription({ type: "rollback" }); } catch (_) {}
+        }
+        await pc.setRemoteDescription(signal.sdp);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await postSdp("answer", pc.localDescription);
+        if (pc !== screenRtc) return;
+      }
+    } catch (e) {
+      console.warn("[screen] sdp signal failed", e);
+    } finally {
+      signalBusy = false;
+    }
+  }
+
+  async function startLocalShare() {
+    if (!screenRtc || screenRole !== "callee" || localSharing) return;
+    if (!outgoingScreenShareAllowed) {
+      toast("프로필 설정에서 내 화면 공유를 허용해줘.");
+      return;
+    }
+    const button = $("ssShare");
+    if (button) { button.disabled = true; button.textContent = "화면 선택..."; }
+    try {
+      const { screen, mic } = await captureScreenAndMic();
+      screenStream = screen;
+      audioStream = mic;
+      const tracks = [...screen.getTracks(), ...(mic ? mic.getTracks() : [])];
+      for (const track of tracks) {
+        let sender = localShareSenders.find((s) => s._msKind === track.kind && !s.track);
+        if (sender) {
+          try { await sender.replaceTrack(track); } catch (_) { sender = null; }
+        }
+        if (!sender) {
+          sender = screenRtc.addTrack(track, track.kind === "video" ? screen : mic);
+          sender._msKind = track.kind;
+          localShareSenders.push(sender);
+        }
+        if (track.kind === "video") track.onended = () => stopLocalShare("화면 공유가 종료됐어.");
+      }
+      applySenderQuality(screenRtc);
+      localSharing = true;
+      const local = $("localScreenPreview");
+      if (local) { local.srcObject = screen; local.style.display = "block"; }
+      updateStageLayout();
+      setStatus("내 화면도 공유 중 · 상대 화면 보는 중");
+    } catch (e) {
+      console.error("[screen] local share", e);
+      stopLocalShare();
+      toast(isCancel(e) ? "화면 공유가 취소됐어." : "화면 공유 실패: " + friendlyError(e));
+    } finally {
+      if (button) button.disabled = false;
+      updateShareButton();
+    }
+  }
+
+  function stopLocalShare(message) {
+    if (!localSharing) { updateShareButton(); return; }
+    localSharing = false;
+    for (const sender of localShareSenders) {
+      try { sender.replaceTrack(null); } catch (_) {}
+    }
+    if (screenStream) { screenStream.getTracks().forEach((t) => t.stop()); screenStream = null; }
+    if (audioStream) { audioStream.getTracks().forEach((t) => t.stop()); audioStream = null; }
+    const local = $("localScreenPreview");
+    if (local) { local.srcObject = null; local.style.display = "none"; }
+    updateStageLayout();
+    updateShareButton();
+    setStatus(remoteVideoStream ? "상대 화면 보는 중" : "화면 공유 중");
+    if (message) toast(message);
+  }
+
+  function toggleLocalShare() {
+    if (screenRole !== "callee") return;
+    if (localSharing) stopLocalShare("내 화면 공유를 멈췄어.");
+    else startLocalShare();
   }
 
   /* ---------- 받는 쪽 알림 (confirm 대신) ---------- */
@@ -800,7 +967,7 @@
 
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d", { alpha: false });
-    const stream = canvas.captureStream(15);
+    const stream = canvas.captureStream(20);
     const track = stream.getVideoTracks()[0];
     const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
     let audioContext = null;
@@ -983,8 +1150,8 @@
       screen = await navigator.mediaDevices.getDisplayMedia({
         video: {
           frameRate: { ideal: 30, max: 60 },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
+          width: { ideal: 2560, max: 3840 },
+          height: { ideal: 1440, max: 2160 },
         },
         audio: true,
         selfBrowserSurface: "exclude",
@@ -1092,6 +1259,8 @@
           try { await v.play(); } catch (_) {}
         }
         if ($("ssWait")) $("ssWait").style.display = "none";
+        updateStageLayout();
+        setStatus(localSharing ? "서로 화면 공유 중" : (screenRole === "callee" ? "🖥️ 화면 시청 중" : "화면 공유 중 · 연결됨"));
       } else {
         // Receives whichever audio source the screen-share sender selected.
         if (!remoteAudioStream) remoteAudioStream = new MediaStream();
@@ -1131,6 +1300,7 @@
       if (t.kind === "video") t.onended = () => hangupScreen("화면 공유가 종료됐어.");
     });
     if (mic) mic.getTracks().forEach((t) => screenRtc.addTrack(t, mic));
+    applySenderQuality(screenRtc);
 
     const local = $("localScreenPreview");
     if (local) {
@@ -1268,6 +1438,7 @@
           pc = new RTCPeerConnection(await rtcConfig());
           screen.getTracks().forEach((t) => pc.addTrack(t, screen));
           if (mic) mic.getTracks().forEach((t) => pc.addTrack(t, mic));
+          applySenderQuality(pc);
           let callId = null;
           const iceBuf = [];
           pc.onicecandidate = (e) => {
@@ -1347,6 +1518,8 @@
       if (seq !== startSeq) return;
       screenCallId = call.id;
       await flushIce(screenCallId);
+      armNegotiation();
+      updateShareButton();
       startPoll();
     } catch (e) {
       console.error("[screen]", stage, e);
@@ -1399,6 +1572,8 @@
       if (screenRole === "caller" && c.answer && !screenRtc.currentRemoteDescription) {
         await screenRtc.setRemoteDescription(c.answer);
         clearRing();
+        armNegotiation();
+        applySenderQuality(screenRtc);
         setStatus("연결 중...");
       }
       const remoteBucket = screenRole === "caller" ? c.toIce : c.fromIce;
@@ -1408,6 +1583,7 @@
           try { await screenRtc.addIceCandidate(cand); } catch (_) {}
         }
       }
+      if (Array.isArray(c.sdpSignals) && c.sdpSignals.length) await processSignals(c.sdpSignals);
     } catch (_) {}
   }
 
@@ -1416,6 +1592,12 @@
       try { screenRtc.close(); } catch (_) {}
       screenRtc = null;
     }
+    negotiationArmed = false;
+    makingOffer = false;
+    signalBusy = false;
+    seenSignals = new Set();
+    localSharing = false;
+    localShareSenders = [];
   }
 
   function hangupScreen(msg) {

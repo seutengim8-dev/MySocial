@@ -77,8 +77,8 @@ public class MySocialScreenCaptureService extends Service {
 
     private static final String CHANNEL_ID = "mysocial_screen_capture";
     private static final int NOTIFICATION_ID = 4217;
-    private static final int MAX_EDGE = 960;
-    private static final long FRAME_INTERVAL_MS = 83L;
+    private static final int MAX_EDGE = 1280;
+    private static final long FRAME_INTERVAL_MS = 60L;
 
     private MediaProjection projection;
     private VirtualDisplay virtualDisplay;
@@ -316,7 +316,7 @@ public class MySocialScreenCaptureService extends Service {
             frameEncoder.execute(() -> {
                 try {
                     ByteArrayOutputStream output = new ByteArrayOutputStream();
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 72, output);
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output);
                     ScreenCaptureEvents.FrameListener listener = ScreenCaptureEvents.onFrame;
                     if (listener != null) {
                         listener.onFrame(output.toByteArray(), bitmap.getWidth(), bitmap.getHeight());
