@@ -15,6 +15,5 @@ test("active pages use external scripts compatible with a self-only script polic
     assert.doesNotMatch(read(file), /<script\b(?![^>]*\bsrc=)[^>]*>/i, file);
   }
 
-  assert.match(read("public/download.html"), /src="\/download-page\.js"/);
   assert.match(read("mysocial-admin.html"), /src="\/admin\.js"/);
 });

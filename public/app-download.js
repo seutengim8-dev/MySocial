@@ -1,6 +1,5 @@
 (function (root) {
   const displayModes = ["standalone", "fullscreen", "minimal-ui"];
-  let deferredInstallPrompt = null;
 
   function isInstalled() {
     return !!root.Capacitor?.isNativePlatform?.() ||
@@ -69,28 +68,17 @@
     const button = root.document.createElement("button");
     button.type = "button";
     button.className = "ghost";
-    button.textContent = "📲 홈 화면에 설치";
-    button.addEventListener("click", async () => {
+    button.textContent = "⬇ 앱 다운로드";
+    button.addEventListener("click", () => {
       if (isiOSSafari()) {
         showIOSInstallGuide();
         return;
       }
-      if (deferredInstallPrompt) {
-        deferredInstallPrompt.prompt();
-        await deferredInstallPrompt.userChoice;
-        deferredInstallPrompt = null;
-        return;
-      }
-      root.location.assign("/download.html");
+      root.location.assign("/downloads/mysocial.apk");
     });
     actions.appendChild(button);
     root.addEventListener("appinstalled", () => button.remove(), { once: true });
   }
-
-  root.addEventListener("beforeinstallprompt", (event) => {
-    event.preventDefault();
-    deferredInstallPrompt = event;
-  });
 
   showDownloadButton();
 })(window);
