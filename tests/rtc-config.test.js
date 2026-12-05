@@ -53,8 +53,6 @@ test("buildIceServers creates expiring credentials from the server-only TURN sec
   const servers = buildIceServers({
     turnUrls: "turn:relay.example.test:3478",
     turnSecret: secret,
-    turnUsername: "ignored-static-user",
-    turnCredential: "ignored-static-credential",
     userId: "user-123",
     now,
   });
@@ -67,6 +65,22 @@ test("buildIceServers creates expiring credentials from the server-only TURN sec
     credential,
   });
   assert.equal(servers[2].username.includes(secret), false);
+});
+
+test("buildIceServers prefers explicit provider credentials when both auth modes are configured", () => {
+  const servers = buildIceServers({
+    turnUrls: "turn:relay.example.test:3478",
+    turnSecret: "coturn-secret",
+    turnUsername: "metered-user",
+    turnCredential: "metered-credential",
+    userId: "user-123",
+  });
+
+  assert.deepEqual(servers[2], {
+    urls: ["turn:relay.example.test:3478"],
+    username: "metered-user",
+    credential: "metered-credential",
+  });
 });
 
 test("buildIceServers omits TURN when configured URLs lack usable credentials", () => {

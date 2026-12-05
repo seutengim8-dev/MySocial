@@ -36,6 +36,7 @@
   let screenRtc = null;
   let screenTurnConfigured = false;
   let screenTurnPortOne = false;
+  let screenTurnIceError = null;
   let outgoingScreenShareAllowed = true;
   let sharePreferenceLoaded = false;
   let outgoingScreenShareStarting = false;
@@ -685,6 +686,12 @@
     if (screenTurnPortOne) {
       return "TURN 포트가 1로 설정돼 있어. Metered 주소의 포트 80/443으로 바꿔줘.";
     }
+    if (screenTurnIceError && [401, 403, 438, 441].includes(screenTurnIceError.code)) {
+      return "TURN 서버가 인증 또는 릴레이 요청을 거부했어 (ICE " + screenTurnIceError.code + "). 배포 설정의 TURN 인증 방식과 계정 정보를 확인해줘.";
+    }
+    if (screenTurnIceError && screenTurnIceError.code === 701) {
+      return "TURN 서버에 연결하지 못했어 (ICE 701). TURN 주소·포트와 UDP/TCP/TLS 방화벽 설정을 확인해줘.";
+    }
     if (screenTurnConfigured) {
       return "화면 연결 실패. TURN 주소와 인증정보를 확인해줘.";
     }
@@ -705,6 +712,7 @@
     };
     screenTurnConfigured = false;
     screenTurnPortOne = false;
+    screenTurnIceError = null;
     try {
       const remote = await api("/api/rtc/config");
       if (remote && Array.isArray(remote.iceServers) && remote.iceServers.length) {
@@ -907,6 +915,19 @@
       }
     };
     pc._iceRestartTried = false;
+    pc.onicecandidateerror = (event) => {
+      if (!/^turns?:/i.test(event.url || "")) return;
+      const code = Number(event.errorCode);
+      if (!Number.isFinite(code)) return;
+      const priority = (value) => [401, 403, 438, 441].includes(value) ? 2 : value === 701 ? 1 : 0;
+      if (!screenTurnIceError || priority(code) > priority(screenTurnIceError.code)) {
+        screenTurnIceError = { code };
+      }
+      console.warn("[screen] TURN ICE error", {
+        code,
+        url: String(event.url).split("?")[0],
+      });
+    };
     pc.onconnectionstatechange = () => {
       if (pc !== screenRtc) return;
       setStatus(stateText(pc));
