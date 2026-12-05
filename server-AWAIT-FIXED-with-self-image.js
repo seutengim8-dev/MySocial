@@ -70,12 +70,13 @@ if(production&&!databaseUrl)throw new Error("공개 배포에는 DATABASE_URL(Po
 const cloudinaryEnabled=!!(process.env.CLOUDINARY_CLOUD_NAME&&process.env.CLOUDINARY_API_KEY&&process.env.CLOUDINARY_API_SECRET);
 let cloudinary=null;
 if(cloudinaryEnabled){cloudinary=require("cloudinary").v2;cloudinary.config({cloud_name:process.env.CLOUDINARY_CLOUD_NAME,api_key:process.env.CLOUDINARY_API_KEY,api_secret:process.env.CLOUDINARY_API_SECRET,secure:true});}
-app.use(helmet({contentSecurityPolicy:{useDefaults:false,directives:{defaultSrc:["'self'"],scriptSrc:["'self'","'unsafe-inline'"],styleSrc:["'self'","'unsafe-inline'"],imgSrc:["'self'","data:","blob:","https://res.cloudinary.com"],mediaSrc:["'self'","blob:","https://res.cloudinary.com"],connectSrc:["'self'"],workerSrc:["'self'"],manifestSrc:["'self'"],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"],frameAncestors:["'self'"]}}}));app.use(express.json({limit:"2mb"}));app.use(express.urlencoded({extended:false}));
+app.use(helmet({contentSecurityPolicy:{useDefaults:false,directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'","'unsafe-inline'"],imgSrc:["'self'","data:","blob:","https://res.cloudinary.com"],mediaSrc:["'self'","blob:","https://res.cloudinary.com"],connectSrc:["'self'"],workerSrc:["'self'"],manifestSrc:["'self'"],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"],frameAncestors:["'self'"]}}}));app.use(express.json({limit:"2mb"}));app.use(express.urlencoded({extended:false}));
 app.set("trust proxy",1);
 // 로그인한 사용자는 로그아웃하기 전까지 유지된다. (쿠키 최대 수명 약 400일, 접속할 때마다 연장)
 const REMEMBER_MS=400*24*60*60*1000;
 const PgSession=connectPgSimple(session);
 app.use(session({name:"mysocial.sid",store:pool?new PgSession({pool,tableName:"mysocial_sessions",createTableIfMissing:true}):undefined,secret:process.env.SESSION_SECRET||"mysocial-local-only-change-this-secret-4-0",resave:false,saveUninitialized:false,rolling:true,cookie:{httpOnly:true,sameSite:"lax",secure:production,maxAge:86400000}}));
+app.use("/api",(q,s,n)=>{s.set("Cache-Control","no-store");n()});
 app.use(express.static(PUB));
 // 업로드: 확장자/MIME이 아니라 실제 파일 내용(매직 바이트)으로 종류를 확인하고, 이름은 서버가 정한다.
 class UploadError extends Error{}
@@ -248,14 +249,19 @@ app.post("/api/logout",(q,s)=>q.session.destroy(()=>s.json({ok:true})));
 app.get("/api/me",(q,s)=>auth(q,s,async()=>s.json({user:safe(q.user)})));
 app.get("/api/push/public-key",(q,s)=>s.json({enabled:vapidReady,publicKey:vapidReady?process.env.VAPID_PUBLIC_KEY:null}));
 app.get("/api/rtc/config",(q,s)=>auth(q,s,async()=>{
-  const iceServers=buildIceServers({
-    turnUrls:process.env.TURN_URLS,
-    turnSecret:process.env.TURN_SECRET,
-    turnUsername:process.env.TURN_USERNAME,
-    turnCredential:process.env.TURN_CREDENTIAL,
-    userId:q.user.id,
-  });
-  s.json({iceServers});
+  try{
+    const iceServers=buildIceServers({
+      turnUrls:process.env.TURN_URLS,
+      turnSecret:process.env.TURN_SECRET,
+      turnUsername:process.env.TURN_USERNAME,
+      turnCredential:process.env.TURN_CREDENTIAL,
+      userId:q.user.id,
+    });
+    s.json({iceServers});
+  }catch(e){
+    if(e.code==="METERED_TURN_CREDENTIALS_REQUIRED")return s.status(503).json({error:e.code});
+    throw e;
+  }
 }));
 app.post("/api/push/subscribe",pushLimiter,(q,s)=>auth(q,s,async()=>{if(!vapidReady)return s.status(503).json({error:"서버 푸시 설정이 아직 완료되지 않았어."});const sub=q.body.subscription;if(!sub||!pushEndpointOk(sub.endpoint)||!sub.keys||typeof sub.keys.p256dh!=="string"||typeof sub.keys.auth!=="string")return s.status(400).json({error:"푸시 구독 정보가 올바르지 않아."});if(db.pushSubscriptions.filter(x=>x.user===q.user.id&&x.subscription?.endpoint!==sub.endpoint).length>=10)return s.status(400).json({error:"푸시를 등록한 기기가 너무 많아."});db.pushSubscriptions=db.pushSubscriptions.filter(x=>!(x.user===q.user.id&&x.subscription?.endpoint===sub.endpoint));db.pushSubscriptions.push({id:id(),user:q.user.id,subscription:sub,created_at:now()});await save("pushSubscriptions");s.json({ok:true})}));
 app.delete("/api/push/subscribe",(q,s)=>auth(q,s,async()=>{const endpoint=q.body.endpoint;db.pushSubscriptions=db.pushSubscriptions.filter(x=>!(x.user===q.user.id&&x.subscription?.endpoint===endpoint));await save("pushSubscriptions");s.json({ok:true})}));

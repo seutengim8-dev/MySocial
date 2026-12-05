@@ -1,4 +1,4 @@
-const CACHE_NAME = "mysocial-pwa-v2";
+const CACHE_NAME = "mysocial-pwa-v3";
 const CORE_ASSETS = [
   "/",
   "/index.html",
@@ -26,6 +26,12 @@ self.addEventListener("activate", event => {
 });
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  if (url.origin === self.location.origin &&
+      (url.pathname === "/api" || url.pathname.startsWith("/api/"))) {
+    event.respondWith(fetch(event.request, { cache: "no-store" }));
+    return;
+  }
   if (event.request.mode === "navigate") {
     event.respondWith(fetch(event.request).then(response => {
       if (response && response.ok) {
@@ -36,7 +42,6 @@ self.addEventListener("fetch", event => {
     }).catch(() => caches.match("/index.html")));
     return;
   }
-  const url = new URL(event.request.url);
   const isAppShell = url.origin === self.location.origin &&
     CORE_ASSETS.includes(url.pathname);
   if (isAppShell) {

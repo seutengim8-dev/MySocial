@@ -16,6 +16,7 @@
  * - 큐 자체는 다음 쓰기를 계속 받는다 (한 번 실패했다고 이후 저장이 막히지 않음).
  */
 const fs = require("fs"), path = require("path");
+const { databasePoolConfig } = require("./lib/database-ssl");
 
 // [객체 키, 컬럼 이름, 종류, 기본값]  종류: text | bool | ts | json | arr(text[])
 const SPECS = {
@@ -329,6 +330,6 @@ function createStorage({ pool, dataDir, log = console }) {
 let pool = null;
 if (process.env.DATABASE_URL) {
   const { Pool } = require("pg");
-  pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === "disable" ? false : { rejectUnauthorized: false }, max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 });
+  pool = new Pool({ ...databasePoolConfig(process.env.DATABASE_URL, process.env.DATABASE_SSL), max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 });
 }
 module.exports = { ...createStorage({ pool, dataDir: path.join(__dirname, "data") }), createStorage };

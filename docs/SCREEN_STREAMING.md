@@ -44,6 +44,8 @@ TURN_CREDENTIAL=your-turn-password
 
 정적 TURN 자격 증명은 로그인 사용자에게 전달되므로, 장기 공유 비밀번호 대신 제한된 자격 증명을 사용하세요. TURN 환경 변수를 설정하지 않으면 STUN 직접 연결만 사용됩니다. 이때 연결이 실패하면 서버 운영자에게 TURN 설정을 요청해야 합니다. 비밀 값은 저장소에 커밋하지 말고 배포 환경 변수로 등록하세요.
 
+두 방식을 동시에 설정한 경우 `TURN_USERNAME`과 `TURN_CREDENTIAL`이 `TURN_SECRET`보다 우선합니다. Metered 계정은 정적 계정 정보를 사용하고, coturn 공유 비밀 방식에서는 정적 계정 정보를 비워 두세요.
+
 ## 클라이언트
 - `public/screen-call.js`
 - `public/app.js` 로더에서 함께 로드

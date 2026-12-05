@@ -31,14 +31,6 @@ a.back{color:var(--cyan);text-decoration:none}
 </div>
 <p><a class="back" href="/">← MySocial 홈으로</a></p>
 </main>
-<script>
-fetch("/downloads/mysocial.apk", { method: "HEAD", cache: "no-store" })
-  .then((response) => {
-    if (!response.ok) return;
-    document.getElementById("apkDownload").hidden = false;
-    document.getElementById("apkUnavailable").hidden = true;
-  })
-  .catch((error) => console.warn("[app-download] Could not check APK availability", error));
-</script>
+<script src="/download-page.js" defer></script>
 </body>
 </html>
