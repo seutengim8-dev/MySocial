@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.util.Base64;
+import android.view.WindowManager;
 
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
@@ -69,11 +70,12 @@ public class MySocialScreenCapturePlugin extends Plugin {
             return;
         }
 
-        ScreenCaptureEvents.onFrame = (bytes, width, height) -> {
+        ScreenCaptureEvents.onFrame = (bytes, width, height, mime) -> {
             JSObject payload = new JSObject();
             payload.put("data", Base64.encodeToString(bytes, Base64.NO_WRAP));
             payload.put("width", width);
             payload.put("height", height);
+            payload.put("mime", mime);
             notifyListeners("frame", payload);
         };
         ScreenCaptureEvents.onAudioFrame = (bytes, sampleRate, channels) -> {
@@ -90,10 +92,12 @@ public class MySocialScreenCapturePlugin extends Plugin {
         };
         ScreenCaptureEvents.onEnded = () -> {
             captureStarted = false;
+            setKeepScreenOn(false);
             notifyListeners("ended", new JSObject());
         };
         ScreenCaptureEvents.onError = message -> {
             captureStarted = false;
+            setKeepScreenOn(false);
             JSObject payload = new JSObject();
             payload.put("message", message);
             notifyListeners("captureError", payload);
@@ -105,6 +109,7 @@ public class MySocialScreenCapturePlugin extends Plugin {
         try {
             ContextCompat.startForegroundService(getContext(), serviceIntent);
             captureStarted = true;
+            setKeepScreenOn(true);
             call.resolve();
         } catch (RuntimeException error) {
             ScreenCaptureEvents.clear();
@@ -117,6 +122,21 @@ public class MySocialScreenCapturePlugin extends Plugin {
         ScreenCaptureEvents.clear();
         getContext().stopService(new Intent(getContext(), MySocialScreenCaptureService.class));
         captureStarted = false;
+        setKeepScreenOn(false);
         call.resolve();
+    }
+
+    // 화면 공유 중에는 화면이 꺼지지 않게 해서, 잠금/절전으로 캡처가 끊기는 일을 줄인다.
+    private void setKeepScreenOn(boolean on) {
+        Activity activity = getActivity();
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            try {
+                if (on) activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } catch (RuntimeException ignored) {
+                // Activity may already be finishing.
+            }
+        });
     }
 }

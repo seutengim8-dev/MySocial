@@ -36,10 +36,11 @@ import androidx.core.content.ContextCompat;
 import java.io.ByteArrayOutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 final class ScreenCaptureEvents {
     interface FrameListener {
-        void onFrame(byte[] frame, int width, int height);
+        void onFrame(byte[] frame, int width, int height, String mime);
     }
 
     interface MessageListener {
@@ -77,8 +78,10 @@ public class MySocialScreenCaptureService extends Service {
 
     private static final String CHANNEL_ID = "mysocial_screen_capture";
     private static final int NOTIFICATION_ID = 4217;
-    private static final int MAX_EDGE = 1280;
-    private static final long FRAME_INTERVAL_MS = 60L;
+    private static final int MAX_EDGE = 1920;
+    private static final long FRAME_INTERVAL_MS = 40L;
+    private static final String WEBP_MIME = "image/webp";
+    private static final String JPEG_MIME = "image/jpeg";
 
     private MediaProjection projection;
     private VirtualDisplay virtualDisplay;
@@ -91,6 +94,7 @@ public class MySocialScreenCaptureService extends Service {
     private volatile boolean playbackAudioRunning;
     private long lastFrameAt;
     private boolean stopping;
+    private final AtomicBoolean frameEncoding = new AtomicBoolean(false);
 
     private final MediaProjection.Callback projectionCallback = new MediaProjection.Callback() {
         @Override
@@ -145,7 +149,7 @@ public class MySocialScreenCaptureService extends Service {
                     NotificationManager.IMPORTANCE_LOW));
         }
         Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setSmallIcon(R.drawable.ic_stat_mysocial)
                 .setContentTitle("MySocial 화면 공유 중")
                 .setContentText("화면 공유를 중지하려면 MySocial로 돌아와 종료해줘.")
                 .setOngoing(true)
@@ -182,7 +186,7 @@ public class MySocialScreenCaptureService extends Service {
         imageThread.start();
         imageHandler = new Handler(imageThread.getLooper());
         encoder = Executors.newSingleThreadExecutor();
-        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
+        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3);
         imageReader.setOnImageAvailableListener(this::onImageAvailable, imageHandler);
 
         projection.registerCallback(projectionCallback, imageHandler);
@@ -218,11 +222,11 @@ public class MySocialScreenCaptureService extends Service {
                             .build();
             AudioFormat format = new AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(24000)
+                    .setSampleRate(48000)
                     .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
                     .build();
             int minimumBufferSize = AudioRecord.getMinBufferSize(
-                    24000,
+                    48000,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT);
             if (minimumBufferSize <= 0) {
@@ -258,7 +262,7 @@ public class MySocialScreenCaptureService extends Service {
     }
 
     private void readPlaybackAudio(AudioRecord recorder) {
-        byte[] buffer = new byte[960];
+        byte[] buffer = new byte[1920];
         while (playbackAudioRunning && !Thread.currentThread().isInterrupted()) {
             int bytesRead = recorder.read(buffer, 0, buffer.length);
             if (bytesRead < 0) {
@@ -275,7 +279,7 @@ public class MySocialScreenCaptureService extends Service {
             byte[] frame = new byte[alignedLength];
             System.arraycopy(buffer, 0, frame, 0, alignedLength);
             ScreenCaptureEvents.AudioFrameListener listener = ScreenCaptureEvents.onAudioFrame;
-            if (listener != null) listener.onAudioFrame(frame, 24000, 1);
+            if (listener != null) listener.onAudioFrame(frame, 48000, 1);
         }
     }
 
@@ -312,22 +316,36 @@ public class MySocialScreenCaptureService extends Service {
             bitmap.recycle();
             return;
         }
+        // 인코더가 아직 이전 프레임을 처리 중이면 새 프레임은 버린다(큐가 밀려 지연이 커지는 것 방지).
+        if (!frameEncoding.compareAndSet(false, true)) {
+            bitmap.recycle();
+            return;
+        }
         try {
             frameEncoder.execute(() -> {
                 try {
                     ByteArrayOutputStream output = new ByteArrayOutputStream();
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output);
+                    String mime;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        mime = WEBP_MIME;
+                        bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, output);
+                    } else {
+                        mime = JPEG_MIME;
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, output);
+                    }
                     ScreenCaptureEvents.FrameListener listener = ScreenCaptureEvents.onFrame;
                     if (listener != null) {
-                        listener.onFrame(output.toByteArray(), bitmap.getWidth(), bitmap.getHeight());
+                        listener.onFrame(output.toByteArray(), bitmap.getWidth(), bitmap.getHeight(), mime);
                     }
                 } catch (RuntimeException error) {
                     Log.w("MySocialScreenCapture", "Could not encode projected frame", error);
                 } finally {
                     bitmap.recycle();
+                    frameEncoding.set(false);
                 }
             });
         } catch (RuntimeException error) {
+            frameEncoding.set(false);
             bitmap.recycle();
             Log.w("MySocialScreenCapture", "Frame encoder is stopping", error);
         }
@@ -371,6 +389,7 @@ public class MySocialScreenCaptureService extends Service {
             encoder.shutdownNow();
             encoder = null;
         }
+        frameEncoding.set(false);
         if (imageThread != null) {
             imageThread.quitSafely();
             imageThread = null;

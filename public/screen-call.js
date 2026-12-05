@@ -60,6 +60,7 @@
   let negotiationArmed = false;
   let makingOffer = false;
   let seenSignals = new Set();
+  let sdpCursor = "";
   let signalBusy = false;
   let incoming = null;
   let starting = false;
@@ -488,7 +489,8 @@
   function updateStageLayout() {
     const st = $("screenStage");
     if (!st) return;
-    const hasRemote = !!(remoteVideoStream && remoteVideoStream.getVideoTracks().some((t) => t.readyState === "live"));
+    const remoteEl = $("remoteVideo");
+    const hasRemote = !!(remoteVideoStream && remoteVideoStream.getVideoTracks().some((t) => t.readyState === "live") && remoteEl && remoteEl.style.display !== "none");
     const hasLocal = !!(screenStream && screenStream.getVideoTracks().some((t) => t.readyState === "live"));
     st.classList.toggle("ss-solo", !hasRemote && hasLocal);
     const wait = $("ssWait");
@@ -511,11 +513,35 @@
       try {
         const params = sender.getParameters();
         if (!params.encodings || !params.encodings.length) params.encodings = [{}];
-        params.encodings[0].maxBitrate = Math.max(params.encodings[0].maxBitrate || 0, 6000000);
+        params.encodings[0].maxBitrate = Math.max(params.encodings[0].maxBitrate || 0, 12000000);
         params.encodings[0].maxFramerate = 30;
         params.degradationPreference = "maintain-resolution";
         sender.setParameters(params).catch(() => {});
       } catch (_) {}
+    }
+  }
+
+  // 화면 공유는 카메라와 달리 CPU 여유가 중요해서, 네이티브 앱은 하드웨어 H.264를 먼저 쓰고
+  // 웹은 화면 텍스트에 유리한 VP9를 먼저 쓴다. 목록을 재정렬만 하므로 지원 안 되는 코덱은 자동 제외된다.
+  function preferScreenCodecs(pc, nativeFirst) {
+    if (!pc || typeof RTCRtpSender === "undefined" ||
+        typeof RTCRtpSender.getCapabilities !== "function" ||
+        typeof pc.getTransceivers !== "function") return;
+    let codecs;
+    try { codecs = RTCRtpSender.getCapabilities("video")?.codecs; } catch (_) { return; }
+    if (!Array.isArray(codecs) || !codecs.length) return;
+    const rank = (codec) => {
+      const mime = String(codec.mimeType || "").toLowerCase();
+      if (mime === "video/h264") return nativeFirst ? 0 : 1;
+      if (mime === "video/vp9") return nativeFirst ? 1 : 0;
+      if (mime === "video/vp8") return 2;
+      return -1;
+    };
+    // RTX/FEC 같은 보조 코덱은 직접 넣지 않는다(브라우저가 자동으로 붙여 준다).
+    const sorted = codecs.filter((c) => rank(c) >= 0).sort((a, b) => rank(a) - rank(b));
+    if (!sorted.length) return;
+    for (const tr of pc.getTransceivers()) {
+      try { if (typeof tr.setCodecPreferences === "function") tr.setCodecPreferences(sorted); } catch (_) {}
     }
   }
 
@@ -525,6 +551,34 @@
       method: "POST",
       body: JSON.stringify({ type, sdp: { type: desc.type, sdp: desc.sdp } }),
     });
+  }
+
+  async function postShareState(sharing) {
+    if (!screenCallId || !screenRtc) return;
+    try {
+      await api(`/api/calls/${screenCallId}/sdp`, {
+        method: "POST",
+        body: JSON.stringify({ type: "share-state", sharing: !!sharing }),
+      });
+    } catch (_) {}
+  }
+
+  // 상대가 화면 공유를 멈추면 마지막 정지 화면을 계속 보여주지 않고 즉시 안내로 바꾼다.
+  function applyRemoteShareState(sharing) {
+    const rv = $("remoteVideo");
+    if (!rv) return;
+    if (!sharing) {
+      rv.style.display = "none";
+      try { rv.pause(); } catch (_) {}
+      if (!localSharing && $("ssWait")) $("ssWait").textContent = "상대가 화면 공유를 중지했어.";
+      setStatus(localSharing ? "내 화면 공유 중" : "상대가 화면 공유를 중지했어");
+    } else if (remoteVideoStream) {
+      rv.srcObject = remoteVideoStream;
+      rv.style.display = "block";
+      rv.play().catch(() => {});
+      setStatus(localSharing ? "서로 화면 공유 중" : "화면 공유 중 · 연결됨");
+    }
+    updateStageLayout();
   }
 
   function armNegotiation() {
@@ -547,40 +601,52 @@
   }
 
   async function processSignals(list) {
-    if (signalBusy || !screenRtc) return;
+    if (signalBusy || !screenRtc) return false;
     const pc = screenRtc;
     signalBusy = true;
+    let ok = true;
     try {
       for (const signal of list) {
         if (!signal || !signal.id || seenSignals.has(signal.id)) continue;
-        seenSignals.add(signal.id);
-        if (signal.from === gMe()?.id) continue;
+        if (signal.from === gMe()?.id) { seenSignals.add(signal.id); continue; }
         if (signal.type === "answer") {
           if (pc.signalingState === "have-local-offer") {
             await pc.setRemoteDescription(signal.sdp);
             applySenderQuality(pc);
             setStatus(localSharing ? "서로 화면 공유 중" : "화면 공유 중 · 연결됨");
           }
+          seenSignals.add(signal.id);
           continue;
         }
-        if (signal.type !== "offer") continue;
-        const collision = makingOffer || pc.signalingState !== "stable";
-        // 초대한 쪽(impolite)이 자기 offer를 유지하고, 받은 쪽(polite)이 rollback 후 응답한다.
-        if (collision && screenRole === "caller") continue;
-        if (collision) {
-          try { await pc.setLocalDescription({ type: "rollback" }); } catch (_) {}
+        if (signal.type === "share-state") {
+          applyRemoteShareState(!!signal.sharing);
+          seenSignals.add(signal.id);
+          continue;
         }
-        await pc.setRemoteDescription(signal.sdp);
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
+        if (signal.type !== "offer") { seenSignals.add(signal.id); continue; }
+        const alreadyApplied = pc.remoteDescription && pc.remoteDescription.sdp === signal.sdp.sdp;
+        if (!alreadyApplied) {
+          const collision = makingOffer || pc.signalingState !== "stable";
+          // 초대한 쪽(impolite)이 자기 offer를 유지하고, 받은 쪽(polite)이 rollback 후 응답한다.
+          if (collision && screenRole === "caller") { seenSignals.add(signal.id); continue; }
+          if (collision) {
+            try { await pc.setLocalDescription({ type: "rollback" }); } catch (_) {}
+          }
+          await pc.setRemoteDescription(signal.sdp);
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+        }
         await postSdp("answer", pc.localDescription);
+        seenSignals.add(signal.id);
         if (pc !== screenRtc) return;
       }
     } catch (e) {
+      ok = false;
       console.warn("[screen] sdp signal failed", e);
     } finally {
       signalBusy = false;
     }
+    return ok;
   }
 
   async function startLocalShare() {
@@ -608,12 +674,14 @@
         }
         if (track.kind === "video") track.onended = () => stopLocalShare("화면 공유가 종료됐어.");
       }
+      preferScreenCodecs(screenRtc, !!window.Capacitor?.isNativePlatform?.());
       applySenderQuality(screenRtc);
       localSharing = true;
       const local = $("localScreenPreview");
       if (local) { local.srcObject = screen; local.style.display = "block"; }
       updateStageLayout();
       setStatus("내 화면도 공유 중 · 상대 화면 보는 중");
+      postShareState(true);
     } catch (e) {
       console.error("[screen] local share", e);
       stopLocalShare();
@@ -637,6 +705,7 @@
     updateStageLayout();
     updateShareButton();
     setStatus(remoteVideoStream ? "상대 화면 보는 중" : "화면 공유 중");
+    postShareState(false);
     if (message) toast(message);
   }
 
@@ -967,7 +1036,7 @@
 
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d", { alpha: false });
-    const stream = canvas.captureStream(20);
+    const stream = canvas.captureStream(30);
     const track = stream.getVideoTracks()[0];
     const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
     let audioContext = null;
@@ -1048,7 +1117,8 @@
           decoding = false;
           rejectFirstFrame(new Error("네이티브 화면 프레임을 읽지 못했어."));
         };
-        image.src = `data:image/jpeg;base64,${frame.data}`;
+        const mime = frame.mime === "image/webp" ? "image/webp" : "image/jpeg";
+        image.src = `data:${mime};base64,${frame.data}`;
       }));
       listeners.push(await plugin.addListener("ended", () => {
         if (cleanedUp) return;
@@ -1252,10 +1322,13 @@
       if (t.kind === "video") {
         const v = $("remoteVideo");
         remoteVideoStream = new MediaStream([t]);
+        // 화면 공유는 지연이 곧 품질이라 수신 버퍼를 최소로 요청한다.
+        try { e.receiver.jitterBufferTarget = 0; } catch (_) {}
         if (v) {
           v.srcObject = remoteVideoStream;
           v.muted = true;
           v.style.display = "block";
+          try { v.jitterBufferTarget = 0; } catch (_) {}
           try { await v.play(); } catch (_) {}
         }
         if ($("ssWait")) $("ssWait").style.display = "none";
@@ -1300,6 +1373,7 @@
       if (t.kind === "video") t.onended = () => hangupScreen("화면 공유가 종료됐어.");
     });
     if (mic) mic.getTracks().forEach((t) => screenRtc.addTrack(t, mic));
+    preferScreenCodecs(screenRtc, !!window.Capacitor?.isNativePlatform?.());
     applySenderQuality(screenRtc);
 
     const local = $("localScreenPreview");
@@ -1507,6 +1581,7 @@
 
       stage = "연결 정보 설정";
       await screenRtc.setRemoteDescription(call.offer);
+      preferScreenCodecs(screenRtc, !!window.Capacitor?.isNativePlatform?.());
       const answer = await screenRtc.createAnswer();
       await screenRtc.setLocalDescription(answer);
 
@@ -1554,7 +1629,9 @@
           clearRing();
         }
         if (c?.toIce?.length) {
-          for (const cand of c.toIce) {
+          sess.iceSeen = sess.iceSeen || 0;
+          while (sess.iceSeen < c.toIce.length) {
+            const cand = c.toIce[sess.iceSeen++];
             try { await sess.rtc.addIceCandidate(cand); } catch (_) {}
           }
         }
@@ -1563,7 +1640,9 @@
 
     if (!screenCallId || !screenRtc) return;
     try {
-      const d = await api(`/api/calls/${screenCallId}`);
+      // 이미 처리한 재협상 신호는 다시 내려받지 않는다(신호가 쌓여도 폴링 트래픽이 늘지 않도록).
+      const cursor = sdpCursor ? `?sdpAfter=${encodeURIComponent(sdpCursor)}` : "";
+      const d = await api(`/api/calls/${screenCallId}${cursor}`);
       const c = d.call;
       if (!c || c.status === "ended" || c.status === "rejected") {
         hangupScreen(c?.status === "rejected" ? "상대가 거절했어." : "통화가 종료됐어.");
@@ -1583,7 +1662,11 @@
           try { await screenRtc.addIceCandidate(cand); } catch (_) {}
         }
       }
-      if (Array.isArray(c.sdpSignals) && c.sdpSignals.length) await processSignals(c.sdpSignals);
+      if (Array.isArray(c.sdpSignals) && c.sdpSignals.length) {
+        if (await processSignals(c.sdpSignals)) {
+          sdpCursor = c.sdpSignalLast || c.sdpSignals[c.sdpSignals.length - 1].id;
+        }
+      }
     } catch (_) {}
   }
 
@@ -1596,6 +1679,7 @@
     makingOffer = false;
     signalBusy = false;
     seenSignals = new Set();
+    sdpCursor = "";
     localSharing = false;
     localShareSenders = [];
   }
