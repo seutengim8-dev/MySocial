@@ -429,3 +429,13 @@ app.get("*", (q, s) => s.sendFile(path.join(PUB, "index.html")));
 // 서버가 꺼지기 전(배포/재시작 때 Render가 SIGTERM을 보낸다)에 아직 끝나지 않은 저장을 마무리한다.
 for(const sig of ["SIGTERM","SIGINT"])process.on(sig,async()=>{try{await flushAll()}catch(e){console.error("종료 전 저장 실패:",e.message)}process.exit(0)});
 initStorage().then(async()=>{try{let dirty=false;for(const m of db.messages)if(m.deleted_at&&(m.file||(m.reactions&&m.reactions.length))){const u=m.file&&m.file.url;m.file=null;m.reactions=[];dirty=true;if(u&&!mediaInUse(u,m))destroyMedia(u)}if(dirty)await save("messages")}catch(e){console.error("삭제 메시지 첨부 정리 실패:",e.message)}return app.listen(PORT,()=>console.log("MySocial 4.6 실행 중: http://localhost:"+PORT));}).catch(err=>{console.error("스토리지 초기화 실패:",err);process.exit(1);});
+[server-AWAIT-FIXED-with-self-image.js]
+
+아래 한 줄을 찾아:
+
+app.use(express.static(PUB));
+
+그 "바로 위"에 이 2줄을 넣어줘. (static 보다 먼저 있어야 해)
+
+const apk=require("./lib/apk-download").createApkHandlers();
+app.get("/downloads/mysocial.apk",apk.download);app.get("/api/apk-status",apk.status);
