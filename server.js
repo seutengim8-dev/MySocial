@@ -1328,7 +1328,12 @@ app.post("/api/friends/:uid", friendLimiter, (q, s) =>
       (x) => (x.from === q.user.id && x.to === q.params.uid) || (x.to === q.user.id && x.from === q.params.uid),
     );
     if (f) {
-      if (f.to === q.user.id) f.status = "accepted";
+      if (f.status === "rejected" && f.to === q.user.id) {
+        // 내가 거절했던 상대에게 먼저 요청하는 경우: 자동 수락이 아니라 새 요청으로 바꾼다.
+        f.from = q.user.id;
+        f.to = q.params.uid;
+        f.status = "pending";
+      } else if (f.to === q.user.id) f.status = "accepted";
       else return s.status(409).json({ error: "이미 친구 요청을 보냈어." });
     } else {
       f = { id: id(), from: q.user.id, to: q.params.uid, status: "pending" };
@@ -1668,7 +1673,8 @@ app.post("/api/admin/users/:uid/suspend", async (q, s) =>
     if (!u) return s.status(404).json({ error: "사용자를 찾을 수 없어." });
     if (u.id === q.user.id || u.role === "admin")
       return s.status(400).json({ error: "본인 또는 운영자 계정은 정지할 수 없어." });
-    u.suspended = !!q.body.suspended;
+    if (typeof q.body.suspended !== "boolean") return s.status(400).json({ error: "정지 값이 올바르지 않아." });
+    u.suspended = q.body.suspended;
     await save("users");
     await adminAudit(q.user, u.suspended ? "user_suspended" : "user_unsuspended", u.id);
     s.json({ ok: true, suspended: u.suspended });
@@ -1815,9 +1821,10 @@ app.delete("/api/reels/:rid", (q, s) =>
 );
 
 // 회원 탈퇴: 비밀번호 확인 후 계정과 관련 데이터를 모두 삭제한다.
-app.delete("/api/account", (q, s) =>
+app.delete("/api/account", authLimiter, (q, s) =>
   auth(q, s, async () => {
-    if (!(await bcrypt.compare(q.body.password || "", q.user.passwordHash)))
+    const password = typeof q.body.password === "string" ? q.body.password : "";
+    if (!(await bcrypt.compare(password, q.user.passwordHash)))
       return s.status(401).json({ error: "비밀번호가 맞지 않아." });
     const uid = q.user.id;
     // 지울 데이터에서 참조하던 미디어 주소를 모아 두고, 실제 삭제 후 남은 참조가 없을 때만 파일을 지운다.
@@ -1882,8 +1889,10 @@ app.delete("/api/friends/:fid", (q, s) =>
 app.get("/api/self-messages", (q, s) =>
   auth(q, s, async () => s.json({ messages: db.selfMessages.filter((m) => m.user === q.user.id) })),
 );
-app.post("/api/self-messages", (q, s) =>
+app.post("/api/self-messages", msgLimiter, (q, s) =>
   auth(q, s, async () => {
+    if (db.selfMessages.filter((m) => m.user === q.user.id).length >= 2000)
+      return s.status(400).json({ error: "메모는 최대 2000개까지 저장할 수 있어. 오래된 메모를 정리해 줘." });
     let content = clean(q.body.content);
     let file =
       q.body.file &&
