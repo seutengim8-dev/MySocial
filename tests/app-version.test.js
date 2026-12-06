@@ -40,17 +40,25 @@ test("reads update metadata from disk and survives a missing file", () => {
 
 test("server exposes the public app version endpoint and the client loads the updater", () => {
   const root = path.join(__dirname, "..");
-  const server = fs.readFileSync(path.join(root, "server-AWAIT-FIXED-with-self-image.js"), "utf8");
+  const server = fs.readFileSync(path.join(root, "server.js"), "utf8");
   const loader = fs.readFileSync(path.join(root, "public", "app.js"), "utf8");
   const updater = fs.readFileSync(path.join(root, "public", "app-update.js"), "utf8");
   const plugin = fs.readFileSync(
-    path.join(root, "android", "app", "src", "main", "java", "com", "seutengim8", "mysocial", "MySocialUpdaterPlugin.java"),
-    "utf8"
+    path.join(
+      root,
+      "android",
+      "app",
+      "src",
+      "main",
+      "java",
+      "com",
+      "seutengim8",
+      "mysocial",
+      "MySocialUpdaterPlugin.java",
+    ),
+    "utf8",
   );
-  const manifest = fs.readFileSync(
-    path.join(root, "android", "app", "src", "main", "AndroidManifest.xml"),
-    "utf8"
-  );
+  const manifest = fs.readFileSync(path.join(root, "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
 
   assert.match(server, /app\.get\("\/api\/app-version"/);
   assert.match(loader, /load\("\/app-update\.js"\)/);
