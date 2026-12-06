@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);let me=null,users=[],searchResults=[],searchSeq=0,active=null,groups=[],groupInvites=[],friendUsers=[],friendIds=new Set(),activeGroup=null,poll,rtc=null,callId=null,callRole=null,remoteIceSeen=0,muted=false,seenIncoming=null;
 let pollBusy=false,lastPaintKey=null,lastPaintSignatures=new Map(),conversationSnapshot=[];
-async function api(url,opt={}){let r=await fetch(url,{...opt,headers:{"Content-Type":"application/json",...(opt.headers||{})}}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||"요청 실패");return d}
+async function api(url,opt={}){let r=await fetch(url,{...opt,headers:{"Content-Type":"application/json",...(opt.headers||{})}}),d=await r.json().catch(()=>({}));if(r.status===401&&me&&!window.__msAuthExpired){window.__msAuthExpired=true;setTimeout(()=>location.reload(),0)}if(!r.ok)throw Error(d.error||"요청 실패");return d}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function toast(t){$("toasts").textContent=t;$("toasts").className="toast";setTimeout(()=>$("toasts").className="",2500)}
 async function syncExistingPush(){try{if(!me||!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)||Notification.permission!=="granted")return;const k=await api("/api/push/public-key");if(!k.enabled)return;const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();if(sub)await api("/api/push/subscribe",{method:"POST",body:JSON.stringify({subscription:sub})});}catch(e){console.warn("푸시 구독 동기화 실패:",e.message)}}
@@ -35,8 +35,11 @@ function enter(){ if("serviceWorker"in navigator){navigator.serviceWorker.regist
 // 대화/수신 전화는 2.5초, 목록은 10초, 접속 신호는 15초로 나눈다.
 let pollTick=0;
 async function syncApp(){
- if(document.visibilityState==="hidden"&&callId&&!pollBusy){pollBusy=true;try{await Promise.all([syncCall().catch(()=>{}),heartbeat()])}finally{pollBusy=false}}
- if(document.visibilityState==="hidden")return;
+ if(!me)return;
+ if(document.visibilityState==="hidden"){
+  if(callId&&!pollBusy){pollBusy=true;try{await Promise.all([syncCall().catch(()=>{}),heartbeat()])}finally{pollBusy=false}}
+  return;
+ }
  if(pollBusy)return;
  pollBusy=true;
  pollTick++;
@@ -54,7 +57,7 @@ async function syncApp(){
   await Promise.all(tasks);
  }finally{pollBusy=false}
 }
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){pollTick=0;syncApp()}});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&me){pollTick=0;syncApp()}});
 async function refresh(){try{let g=await api("/api/groups");groups=g.groups;groupInvites=g.invites||[];renderUsers();renderGroups();renderGroupInvites();await renderRecent()}catch{}}
 async function login(){$("signupExtra").classList.add("hidden");try{const d=await api("/api/login",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value})});if(d.user){me=d.user;enter();return}if(d.requiresEmailVerification){$("otpBox").classList.remove("hidden");$("authMsg").textContent=d.message||"인증번호를 보냈어.";$("otpCode").value="";$("otpCode").focus()}}catch(e){$("authMsg").textContent=e.message}}
 $("signIn").onclick=login;

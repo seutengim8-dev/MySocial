@@ -1814,11 +1814,17 @@
     showIncoming(c);
   }
 
+  // 로그인 전 랜딩에서도 이 스크립트가 로드되므로, 앱 화면이 열려 있을 때만 수신함을 조회한다.
+  function signedIn() {
+    const view = document.getElementById("appView");
+    return !!view && !view.classList.contains("hidden");
+  }
+
   function hookInbox() {
     if (inboxHooked) return;
     inboxHooked = true;
     setInterval(async () => {
-      if (screenCallId || starting || gVoiceBusy()) return;
+      if (!signedIn() || screenCallId || starting || gVoiceBusy()) return;
       try {
         const c = (await api("/api/calls/inbox")).call;
         if (incoming) {

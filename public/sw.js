@@ -1,4 +1,4 @@
-const CACHE_NAME = "mysocial-pwa-v7";
+const CACHE_NAME = "mysocial-pwa-v8";
 const CORE_ASSETS = [
   "/",
   "/index.html",
@@ -8,6 +8,7 @@ const CORE_ASSETS = [
   "/screen-call.js",
   "/screen-share-audio.js",
   "/app-download.js",
+  "/app-update.js",
   "/native-screen-capture-bridge.js",
   "/media-preview.js",
   "/manifest.webmanifest",
@@ -51,6 +52,18 @@ self.addEventListener("fetch", event => {
   const isAppShell = url.origin === self.location.origin &&
     CORE_ASSETS.includes(url.pathname);
   if (isAppShell) {
+    event.respondWith(fetch(event.request).then(response => {
+      if (response && response.ok) {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+      }
+      return response;
+    }).catch(() => caches.match(event.request)));
+    return;
+  }
+  // 앱 셸 밖의 동일 출처 파일도 네트워크 우선으로 받아야 새 배포가 즉시 반영된다.
+  // (예전에는 app-update.js/download.html이 캐시에 박혀 업데이트 안내가 낡을 수 있었다)
+  if (url.origin === self.location.origin) {
     event.respondWith(fetch(event.request).then(response => {
       if (response && response.ok) {
         const copy = response.clone();
