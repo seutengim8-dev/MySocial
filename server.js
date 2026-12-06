@@ -619,16 +619,19 @@ const msgLimiter = mkLimiter(60 * 1000, 60, "메시지를 너무 빨리 보내�
   friendLimiter = mkLimiter(60 * 60 * 1000, 40, "친구 요청을 너무 많이 보냈어. 잠시 후 다시 해줘."),
   groupLimiter = mkLimiter(60 * 60 * 1000, 10, "그룹을 너무 많이 만들었어. 잠시 후 다시 해줘."),
   pushLimiter = mkLimiter(60 * 60 * 1000, 30, "요청이 너무 많아. 잠시 후 다시 해줘.");
+// 성공한 요청은 세지 않는다. 같은 와이파이/프록시 IP를 쓰는 사용자들이 서로의 로그인 한도를 소모하지 않게 한다.
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 20,
+  limit: 30,
+  skipSuccessfulRequests: true,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { error: "요청이 너무 많아. 잠시 후 다시 시도해 줘." },
 });
 const otpLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 8,
+  limit: 20,
+  skipSuccessfulRequests: true,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { error: "인증 요청이 너무 많아. 잠시 후 다시 시도해 줘." },
@@ -888,7 +891,8 @@ app.post("/api/register", signupLimiter, authLimiter, guard(async (q, s) => {
   });
 }));
 app.post("/api/login", authLimiter, guard(async (q, s) => {
-  let u = db.users.find((x) => x.email === clean(q.body.email, 120).toLowerCase());
+  const loginEmail = clean(q.body.email, 120).toLowerCase();
+  let u = db.users.find((x) => String(x.email || "").toLowerCase() === loginEmail);
   if (
     !(await bcrypt.compare(
       typeof q.body.password === "string" ? q.body.password : "",
