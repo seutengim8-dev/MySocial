@@ -68,7 +68,7 @@
     var title = document.createElement("strong");
     title.textContent = "새 버전 " + info.versionName + "이 나왔어";
     var desc = document.createElement("span");
-    desc.textContent = "Chrome에서 내려받아 설치해 줘. 기존 데이터는 그대로 유지돼.";
+    desc.textContent = "설치할 때 '유해한 파일' 경고가 뜨면 '무시하고 다운로드'를 눌러줘. 데이터는 그대로 유지돼.";
     copy.appendChild(title);
     copy.appendChild(desc);
 
