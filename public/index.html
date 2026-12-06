@@ -3,6 +3,18 @@
 </style>
 <style>
 .image-preview-frame{display:block;width:min(220px,70vw);height:150px;margin-top:6px;border-radius:12px;overflow:hidden;background:#0d1629;border:1px solid #25334f}.image-preview-frame img{width:100%;height:100%;object-fit:cover;opacity:.72}.image-preview-frame img.is-loaded{opacity:1}.image-preview-frame.preview-failed{height:auto;padding:10px}.image-preview-modal{z-index:70}.image-preview-modal .panel{width:min(92vw,900px);max-height:92vh;padding:10px}.image-preview-modal img{display:block;width:100%;max-height:76vh;object-fit:contain;border-radius:10px}.image-preview-modal .row{justify-content:space-between;padding:4px 4px 8px}
+</style>
+<style>
+/* 데스크톱: 창 전체는 고정하고 목록/대화 영역만 각자 스크롤한다. */
+@media(min-width:851px){
+.shell{height:100dvh;min-height:0;display:flex;flex-direction:column}
+.top{flex:none}
+#appView{flex:1;min-height:0;grid-template-rows:minmax(0,1fr);grid-auto-rows:minmax(0,1fr)}
+#sidePanel{min-height:0;overflow:auto;overscroll-behavior:contain}
+#chatPanel{min-height:0}
+.messages{max-height:none;min-height:0}
+#reelsView{min-height:0;overflow:auto}
+}
 </style></head><body><main class="shell">
 <header class="top"><div class="brand"><div class="logo">M</div><div>MySocial<div class="sub">친구와 가볍게, 대화는 실시간으로</div></div></div><div class="actions"><button id="alarmBtn" class="ghost">⏰ 알람</button><button id="notifyBtn" class="ghost">🔔</button><span id="topName" class="sub"></span></div></header>
 <section id="authView" class="panel auth"><h1>MySocial에 오신 걸 환영해 👋</h1><p class="sub">친구와 안전하게 대화하는 공간이야. 가입 후 친구를 맺으면 메시지와 통화를 할 수 있어.</p><div class="stack"><input id="email" type="email" placeholder="이메일" autocomplete="email"><input id="password" type="password" placeholder="비밀번호 (8자 이상)" autocomplete="current-password"><div id="signupExtra" class="stack hidden"><input id="displayName" placeholder="표시 이름"><label class="sub" for="birthDate">(필수) 생년월일 — 만 14세 이상만 가입할 수 있어</label><input id="birthDate" type="date"><label class="row sub"><input id="agreeTerms" type="checkbox" style="width:auto"> <span>(필수) <a href="/terms" target="_blank" rel="noopener">이용약관</a>과 <a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a>에 동의해</span></label><div id="turnstileBox" class="hidden"></div></div><div class="row"><button id="signIn">로그인</button><button id="signUp" class="ghost">회원가입</button></div><div id="otpBox" class="stack hidden"><input id="otpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="이메일로 받은 인증번호 6자리"><div class="row"><button id="otpVerify">인증 확인</button><button id="otpResend" class="ghost">다시 보내기</button></div></div><div id="authMsg" class="sub"></div><div class="sub legal-links"><a href="/terms" target="_blank" rel="noopener">이용약관</a> · <a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a></div></div></section>
