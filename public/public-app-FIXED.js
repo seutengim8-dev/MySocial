@@ -183,7 +183,7 @@ $("callBtn").onclick=async()=>{
   let d=await api("/api/calls",{method:"POST",body:JSON.stringify({to:active.id,offer:rtc.localDescription})});
   callId=d.call.id;callRole="caller";remoteIceSeen=0;await flushLocalIce();
   $("callTitle").textContent=active.display_name+"에게 전화 중";$("callStatus").textContent="상대방 응답을 기다리는 중...";$("callModal").classList.remove("hidden");
- }catch(e){toast(e.message);if(rtc){rtc.close();rtc=null}}
+ }catch(e){toast(e.name==="NotAllowedError"?"마이크 권한을 허용해 줘.":e.name==="NotFoundError"?"마이크를 찾지 못했어.":e.message);if(rtc){rtc.getSenders().forEach(x=>x.track?.stop());rtc.close();rtc=null}}
 };
 async function checkCallInbox(){
  if(callId)return;

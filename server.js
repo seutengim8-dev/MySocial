@@ -325,13 +325,16 @@ const allowedOrigins = new Set(
     .map((x) => x.trim().replace(/\/+$/, ""))
     .filter(Boolean),
 );
+const nativeOrigins = new Set(["capacitor://localhost", "https://localhost", "http://localhost", "ionic://localhost"]);
 app.use("/api", (q, s, n) => {
   if (q.method === "GET" || q.method === "HEAD" || q.method === "OPTIONS") return n();
   const origin = q.get("origin");
   if (!origin) return n();
   try {
     const o = new URL(origin);
-    if (o.host === q.get("host") || allowedOrigins.has(o.origin)) return n();
+    const fwd = String(q.get("x-forwarded-host") || "").split(",")[0].trim();
+    if (o.host === q.get("host") || (fwd && o.host === fwd) || allowedOrigins.has(o.origin) || nativeOrigins.has(o.origin))
+      return n();
   } catch {}
   s.status(403).json({ error: "허용되지 않은 요청 출처야." });
 });
@@ -340,7 +343,7 @@ app.use(
   "/api",
   rateLimit({
     windowMs: 60 * 1000,
-    limit: 600,
+    limit: 2000,
     keyGenerator: (q) => (q.session && q.session.uid) || q.ip,
     standardHeaders: "draft-7",
     legacyHeaders: false,
@@ -1966,6 +1969,13 @@ app.post("/api/calls", callLimiter, (q, s) =>
           c.status = "ended";
           swept = true;
         }
+      // 내가 걸었다가 버려진 음성 호출(탭 닫힘 등)이 새 전화를 막지 않도록 정리
+      if (q.body.mode !== "screen")
+        for (const c of db.calls)
+          if (c.from === q.user.id && c.status === "ringing" && c.mode !== "screen") {
+            c.status = "ended";
+            swept = true;
+          }
       if (swept) await save("calls");
     }
     const mode = q.body.mode === "screen" ? "screen" : "voice",
