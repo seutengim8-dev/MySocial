@@ -199,7 +199,7 @@ async function checkCallInbox(){
   let answer=await rtc.createAnswer();await rtc.setLocalDescription(answer);
   await api(`/api/calls/${callId}`,{method:"PATCH",body:JSON.stringify({status:"accepted",answer:rtc.localDescription})});
   $("callTitle").textContent=(caller?.display_name||"사용자")+" 님과 통화 중";$("callStatus").textContent="연결 중...";$("callModal").classList.remove("hidden");
- }catch(e){toast(e.message);if(callId)hangup()}
+ }catch(e){stopTone();toast(e.name==="NotAllowedError"||/permission/i.test(e.message||"")?"마이크 권한을 허용해 줘. (설정 > 앱 > 권한 > 마이크)":e.name==="NotFoundError"?"마이크를 찾지 못했어.":e.message);if(callId)hangup()}
 }
 async function syncCall(){
  if(!callId||!rtc)return;
