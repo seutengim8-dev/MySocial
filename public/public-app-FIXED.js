@@ -35,8 +35,11 @@ function enter(){ if("serviceWorker"in navigator){navigator.serviceWorker.regist
 // 대화/수신 전화는 2.5초, 목록은 10초, 접속 신호는 15초로 나눈다.
 let pollTick=0;
 async function syncApp(){
- if(document.visibilityState==="hidden")return;
- if(pollBusy)return;
+ if(document.visibilityState==="hidden"){
+  // 통화 중에는 화면이 가려져도 신호 교환과 접속 신호를 멈추지 않는다. (멈추면 5분 뒤 서버가 통화를 끊음)
+  if(callId&&!pollBusy){pollBusy=true;try{await Promise.all([syncCall().catch(()=>{}),heartbeat()])}finally{pollBusy=false}}
+  return;
+ }
  pollBusy=true;
  pollTick++;
  const slow=pollTick%4===1,beat=pollTick%6===1;
