@@ -84,7 +84,9 @@ test("switching back to a conversation repaints it even with cached messages", (
 });
 
 test("polling is tiered and pauses while the tab is hidden", () => {
-  assert.match(client, /if\(document\.visibilityState==="hidden"\)return/);
+  assert.match(client, /if\(!me\)return/);
+  assert.match(client, /if\(document\.visibilityState==="hidden"\)\{/);
+  assert.match(client, /if\(callId&&!pollBusy\)/);
   assert.match(client, /pollTick%4===1/);
   assert.match(client, /pollTick%6===1/);
   assert.match(client, /addEventListener\("visibilitychange"/);
