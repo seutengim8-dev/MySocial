@@ -1138,16 +1138,34 @@
         };
         // <img dataURL> 디코드는 메인 스레드를 막아 프레임이 뚝뚝 끊긴다.
         // createImageBitmap은 백그라운드 디코드라 같은 회선에서도 fps가 크게 올라간다.
-        if (typeof createImageBitmap === "function" && typeof fetch === "function" && typeof Blob === "function") {
-          fetch(`data:${mime};base64,${frame.data}`)
-            .then((res) => res.blob())
-            .then((blob) => createImageBitmap(blob))
+        // fetch(data:)는 CSP connect-src에 막히므로 base64를 직접 Blob으로 만든다.
+        const decodeWithImage = () => {
+          image.onload = () => {
+            decoding = false;
+            if (cleanedUp) return;
+            drawNativeFrame(image, width || image.naturalWidth, height || image.naturalHeight);
+          };
+          image.onerror = failed;
+          image.src = `data:${mime};base64,${frame.data}`;
+        };
+        if (typeof createImageBitmap === "function" && typeof Blob === "function") {
+          let blob;
+          try {
+            const binary = atob(frame.data);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            blob = new Blob([bytes], { type: mime });
+          } catch (_) {
+            failed();
+            return;
+          }
+          createImageBitmap(blob)
             .then((bitmap) => {
               if (cleanedUp) { decoding = false; bitmap.close(); return; }
               try { drawNativeFrame(bitmap, width || bitmap.width, height || bitmap.height); }
               finally { bitmap.close(); decoding = false; }
             })
-            .catch(failed);
+            .catch(decodeWithImage);
           return;
         }
         image.onload = () => {
