@@ -35,6 +35,7 @@ function enter(){ if("serviceWorker"in navigator){navigator.serviceWorker.regist
 // 대화/수신 전화는 2.5초, 목록은 10초, 접속 신호는 15초로 나눈다.
 let pollTick=0;
 async function syncApp(){
+ if(document.visibilityState==="hidden"&&callId&&!pollBusy){pollBusy=true;try{await Promise.all([syncCall().catch(()=>{}),heartbeat()])}finally{pollBusy=false}}
  if(document.visibilityState==="hidden")return;
  if(pollBusy)return;
  pollBusy=true;
