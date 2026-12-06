@@ -78,8 +78,9 @@ public class MySocialScreenCaptureService extends Service {
 
     private static final String CHANNEL_ID = "mysocial_screen_capture";
     private static final int NOTIFICATION_ID = 4217;
-    private static final int MAX_EDGE = 1920;
-    private static final long FRAME_INTERVAL_MS = 40L;
+    // 폰 세로 화면(1080x2400)을 원본 폭 그대로 보내 글자 선명도를 유지한다.
+    private static final int MAX_EDGE = 2400;
+    private static final long FRAME_INTERVAL_MS = 33L;
     private static final String WEBP_MIME = "image/webp";
     private static final String JPEG_MIME = "image/jpeg";
 
@@ -328,10 +329,10 @@ public class MySocialScreenCaptureService extends Service {
                     String mime;
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         mime = WEBP_MIME;
-                        bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, output);
+                        bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 88, output);
                     } else {
                         mime = JPEG_MIME;
-                        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, output);
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 92, output);
                     }
                     ScreenCaptureEvents.FrameListener listener = ScreenCaptureEvents.onFrame;
                     if (listener != null) {

@@ -509,7 +509,8 @@
     for (const sender of pc.getSenders()) {
       const track = sender.track;
       if (!track || track.kind !== "video") continue;
-      try { track.contentHint = "detail"; } catch (_) {}
+      // 화면 속 글자를 우선하는 힌트. "detail"은 카메라용이라 텍스트가 뭉개지기 쉽다.
+      try { track.contentHint = "text"; } catch (_) {}
       try {
         const params = sender.getParameters();
         if (!params.encodings || !params.encodings.length) params.encodings = [{}];
@@ -523,6 +524,7 @@
 
   // 화면 공유는 카메라와 달리 CPU 여유가 중요해서, 네이티브 앱은 하드웨어 H.264를 먼저 쓰고
   // 웹은 화면 텍스트에 유리한 VP9를 먼저 쓴다. 목록을 재정렬만 하므로 지원 안 되는 코덱은 자동 제외된다.
+  // H.264는 High→Main→Baseline 순으로 두어 같은 비트레이트에서 더 선명하게 보낸다.
   function preferScreenCodecs(pc, nativeFirst) {
     if (!pc || typeof RTCRtpSender === "undefined" ||
         typeof RTCRtpSender.getCapabilities !== "function" ||
@@ -530,11 +532,20 @@
     let codecs;
     try { codecs = RTCRtpSender.getCapabilities("video")?.codecs; } catch (_) { return; }
     if (!Array.isArray(codecs) || !codecs.length) return;
+    const h264Profile = (codec) => {
+      const m = /profile-level-id=([0-9a-f]{6})/i.exec(String(codec.sdpFmtpLine || ""));
+      if (!m) return 3;
+      const id = m[1].toLowerCase();
+      if (id.startsWith("64")) return 0; // High
+      if (id.startsWith("4d")) return 1; // Main
+      if (id.startsWith("42")) return 2; // Baseline/Constrained Baseline
+      return 3;
+    };
     const rank = (codec) => {
       const mime = String(codec.mimeType || "").toLowerCase();
-      if (mime === "video/h264") return nativeFirst ? 0 : 1;
-      if (mime === "video/vp9") return nativeFirst ? 1 : 0;
-      if (mime === "video/vp8") return 2;
+      if (mime === "video/h264") return (nativeFirst ? 10 : 20) + h264Profile(codec);
+      if (mime === "video/vp9") return nativeFirst ? 20 : 0;
+      if (mime === "video/vp8") return 30;
       return -1;
     };
     // RTX/FEC 같은 보조 코덱은 직접 넣지 않는다(브라우저가 자동으로 붙여 준다).
@@ -1093,31 +1104,58 @@
     const timeout = setTimeout(() => {
       if (!hasFrame) rejectFirstFrame(new Error("화면 공유 승인이 시간 초과됐어. 다시 시도해줘."));
     }, 30000);
+
+    const drawNativeFrame = (source, width, height) => {
+      if (!context) {
+        if (!hasFrame) rejectFirstFrame(new Error("화면 공유 영상을 초기화하지 못했어."));
+        return;
+      }
+      const w = Number(width) || source.naturalWidth || source.width || 0;
+      const h = Number(height) || source.naturalHeight || source.height || 0;
+      if (!w || !h) return;
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      context.drawImage(source, 0, 0, canvas.width, canvas.height);
+      if (!hasFrame) {
+        hasFrame = true;
+        clearTimeout(timeout);
+        resolveFirstFrame();
+      }
+    };
+
     try {
       listeners.push(await plugin.addListener("frame", (frame) => {
         if (cleanedUp || !frame || typeof frame.data !== "string" || decoding) return;
         decoding = true;
+        const mime = frame.mime === "image/webp" ? "image/webp" : "image/jpeg";
+        const width = Number(frame.width) || 0;
+        const height = Number(frame.height) || 0;
+        const failed = () => {
+          decoding = false;
+          if (!hasFrame) rejectFirstFrame(new Error("네이티브 화면 프레임을 읽지 못했어."));
+        };
+        // <img dataURL> 디코드는 메인 스레드를 막아 프레임이 뚝뚝 끊긴다.
+        // createImageBitmap은 백그라운드 디코드라 같은 회선에서도 fps가 크게 올라간다.
+        if (typeof createImageBitmap === "function" && typeof fetch === "function" && typeof Blob === "function") {
+          fetch(`data:${mime};base64,${frame.data}`)
+            .then((res) => res.blob())
+            .then((blob) => createImageBitmap(blob))
+            .then((bitmap) => {
+              if (cleanedUp) { decoding = false; bitmap.close(); return; }
+              try { drawNativeFrame(bitmap, width || bitmap.width, height || bitmap.height); }
+              finally { bitmap.close(); decoding = false; }
+            })
+            .catch(failed);
+          return;
+        }
         image.onload = () => {
           decoding = false;
-          if (!context) {
-            rejectFirstFrame(new Error("화면 공유 영상을 초기화하지 못했어."));
-            return;
-          }
-          if (canvas.width !== image.naturalWidth || canvas.height !== image.naturalHeight) {
-            canvas.width = image.naturalWidth;
-            canvas.height = image.naturalHeight;
-          }
-          context.drawImage(image, 0, 0, canvas.width, canvas.height);
-          if (!hasFrame) {
-            hasFrame = true;
-            resolveFirstFrame();
-          }
+          if (cleanedUp) return;
+          drawNativeFrame(image, width || image.naturalWidth, height || image.naturalHeight);
         };
-        image.onerror = () => {
-          decoding = false;
-          rejectFirstFrame(new Error("네이티브 화면 프레임을 읽지 못했어."));
-        };
-        const mime = frame.mime === "image/webp" ? "image/webp" : "image/jpeg";
+        image.onerror = failed;
         image.src = `data:${mime};base64,${frame.data}`;
       }));
       listeners.push(await plugin.addListener("ended", () => {
@@ -1311,7 +1349,10 @@
       if (pc !== screenRtc) return;
       setStatus(stateText(pc));
       clearDisc();
-      if (pc.connectionState === "failed") {
+      if (pc.connectionState === "connected") {
+        // 협상이 끝난 뒤에야 sender 파라미터가 실제 반영된다(특히 응답자 쪽 재협상).
+        applySenderQuality(pc);
+      } else if (pc.connectionState === "failed") {
         hangupScreen(connectionFailureMessage());
       } else if (pc.connectionState === "disconnected") {
         discTimer = setTimeout(() => hangupScreen("연결이 끊겼어."), 8000);
@@ -1324,11 +1365,13 @@
         remoteVideoStream = new MediaStream([t]);
         // 화면 공유는 지연이 곧 품질이라 수신 버퍼를 최소로 요청한다.
         try { e.receiver.jitterBufferTarget = 0; } catch (_) {}
+        try { e.receiver.playoutDelayHint = 0; } catch (_) {}
         if (v) {
           v.srcObject = remoteVideoStream;
           v.muted = true;
           v.style.display = "block";
           try { v.jitterBufferTarget = 0; } catch (_) {}
+          try { v.playoutDelayHint = 0; } catch (_) {}
           try { await v.play(); } catch (_) {}
         }
         if ($("ssWait")) $("ssWait").style.display = "none";
@@ -1427,6 +1470,7 @@
       stage = "연결 준비";
       const offer = await screenRtc.createOffer();
       await screenRtc.setLocalDescription(offer);
+      applySenderQuality(screenRtc);
 
       stage = "상대에게 요청";
       await endLeftover();
@@ -1512,7 +1556,11 @@
           pc = new RTCPeerConnection(await rtcConfig());
           screen.getTracks().forEach((t) => pc.addTrack(t, screen));
           if (mic) mic.getTracks().forEach((t) => pc.addTrack(t, mic));
+          preferScreenCodecs(pc, !!window.Capacitor?.isNativePlatform?.());
           applySenderQuality(pc);
+          pc.onconnectionstatechange = () => {
+            if (pc.connectionState === "connected") applySenderQuality(pc);
+          };
           let callId = null;
           const iceBuf = [];
           pc.onicecandidate = (e) => {
@@ -1527,6 +1575,7 @@
           };
           const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
+          applySenderQuality(pc);
           const d = await api("/api/calls", {
             method: "POST",
             body: JSON.stringify({ to: uid, offer: pc.localDescription, mode: "screen" }),
@@ -1626,6 +1675,7 @@
         const c = d.call;
         if (c?.answer && sess.rtc && !sess.rtc.currentRemoteDescription) {
           await sess.rtc.setRemoteDescription(c.answer);
+          applySenderQuality(sess.rtc);
           clearRing();
         }
         if (c?.toIce?.length) {

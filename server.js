@@ -629,7 +629,7 @@ const reportLimiter = rateLimit({
   message: { error: "신고를 너무 많이 보냈어. 잠시 후 다시 시도해 줘." },
 });
 const TERMS_VERSION = "2026-11-29",
-  APP_VERSION = "4.8.0",
+  APP_VERSION = "4.8.1",
   CONTACT_EMAIL = (process.env.CONTACT_EMAIL || "").trim();
 if (production && !CONTACT_EMAIL)
   console.warn(
