@@ -6,7 +6,7 @@
     "start": "node server.js",
     "preflight": "node scripts/preflight.js",
     "test": "node --test",
-    "check:syntax": "node --check server.js && node --check db.js && node --check scripts/preflight.js && node --check lib/apns.js && node --check lib/otp-attempts.js",
+    "check:syntax": "node scripts/check-syntax.js",
     "apk:meta": "node scripts/apk-version.js",
     "cap:sync": "cap sync",
     "cap:android": "cap open android",
