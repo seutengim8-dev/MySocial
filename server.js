@@ -318,6 +318,36 @@ app.use(
     cookie: { httpOnly: true, sameSite: "lax", secure: production, maxAge: 86400000 },
   }),
 );
+// 다른 사이트에서 날아온 상태 변경 요청(CSRF)을 막는다. Origin 헤더가 있으면 같은 호스트(또는 허용 목록)여야 한다.
+const allowedOrigins = new Set(
+  (process.env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((x) => x.trim().replace(/\/+$/, ""))
+    .filter(Boolean),
+);
+app.use("/api", (q, s, n) => {
+  if (q.method === "GET" || q.method === "HEAD" || q.method === "OPTIONS") return n();
+  const origin = q.get("origin");
+  if (!origin) return n();
+  try {
+    const o = new URL(origin);
+    if (o.host === q.get("host") || allowedOrigins.has(o.origin)) return n();
+  } catch {}
+  s.status(403).json({ error: "허용되지 않은 요청 출처야." });
+});
+// 인증/업로드처럼 개별 한도가 없는 API도 사용자(없으면 IP)당 전체 한도를 둔다.
+app.use(
+  "/api",
+  rateLimit({
+    windowMs: 60 * 1000,
+    limit: 600,
+    keyGenerator: (q) => (q.session && q.session.uid) || q.ip,
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    skip: (q) => q.path === "/health",
+    message: { error: "요청이 너무 많아. 잠시 후 다시 시도해 줘." },
+  }),
+);
 app.use("/api", (q, s, n) => {
   s.set("Cache-Control", "no-store");
   n();
@@ -776,12 +806,18 @@ app.get("/api/auth/challenge", challengeLimiter, (q, s) => {
   s.json(c);
 });
 const otpSendAt = new Map();
+// async 핸들러에서 예외가 나면 요청이 매달리지 않도록 500 JSON으로 마무리한다.
+const guard = (fn) => (q, s, n) =>
+  Promise.resolve(fn(q, s, n)).catch((e) => {
+    console.error("요청 처리 실패:", (e && e.message) || e);
+    if (!s.headersSent) s.status(500).json({ error: "요청을 처리하지 못했어." });
+  });
 const regen = (q) => new Promise((res, rej) => q.session.regenerate((e) => (e ? rej(e) : res())));
 const saveSess = (q) => new Promise((res, rej) => q.session.save((e) => (e ? rej(e) : res())));
 const newCode = () => String(crypto.randomInt(0, 1000000)).padStart(6, "0");
 const hashCode = (c) => crypto.createHash("sha256").update(c).digest("hex");
 // 가입: 이메일로 인증번호를 보내고, 인증을 통과해야 계정이 만들어진다(이메일 선점/운영자 이메일 가로채기 방지).
-app.post("/api/register", signupLimiter, authLimiter, async (q, s) => {
+app.post("/api/register", signupLimiter, authLimiter, guard(async (q, s) => {
   const email = clean(q.body.email, 120).toLowerCase(),
     pw = typeof q.body.password === "string" ? q.body.password : "";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return s.status(400).json({ error: "이메일을 확인해 줘." });
@@ -847,8 +883,8 @@ app.post("/api/register", signupLimiter, authLimiter, async (q, s) => {
     requiresEmailVerification: true,
     message: "입력한 이메일로 안내 메일을 보냈어. 메일 내용을 확인하고 5분 안에 인증번호를 입력해 줘.",
   });
-});
-app.post("/api/login", authLimiter, async (q, s) => {
+}));
+app.post("/api/login", authLimiter, guard(async (q, s) => {
   let u = db.users.find((x) => x.email === clean(q.body.email, 120).toLowerCase());
   if (
     !(await bcrypt.compare(
@@ -885,8 +921,8 @@ app.post("/api/login", authLimiter, async (q, s) => {
     requiresEmailVerification: true,
     message: "인증번호를 가입된 이메일로 보냈어. 5분 안에 입력해 줘.",
   });
-});
-app.post("/api/login/verify", otpLimiter, async (q, s) => {
+}));
+app.post("/api/login/verify", otpLimiter, guard(async (q, s) => {
   const c = q.session.loginChallenge;
   if (!c) return s.status(400).json({ error: "진행 중인 인증이 없어. 다시 시작해 줘." });
   if (Date.now() > c.expiresAt) {
@@ -947,8 +983,8 @@ app.post("/api/login/verify", otpLimiter, async (q, s) => {
   }
   await saveSess(q);
   s.json({ user: safe(u) });
-});
-app.post("/api/login/resend", otpLimiter, async (q, s) => {
+}));
+app.post("/api/login/resend", otpLimiter, guard(async (q, s) => {
   const c = q.session.loginChallenge;
   if (!c) return s.status(400).json({ error: "진행 중인 인증이 없어. 다시 시작해 줘." });
   if (Date.now() - c.lastSentAt < 60 * 1000)
@@ -976,7 +1012,7 @@ app.post("/api/login/resend", otpLimiter, async (q, s) => {
   c.expiresAt = Date.now() + 5 * 60 * 1000;
   c.lastSentAt = Date.now();
   s.json({ ok: true, message: "새 인증번호를 이메일로 보냈어." });
-});
+}));
 app.post("/api/logout", (q, s) => q.session.destroy(() => s.json({ ok: true })));
 app.get("/api/me", (q, s) => auth(q, s, async () => s.json({ user: safe(q.user) })));
 app.get("/api/push/public-key", (q, s) =>
