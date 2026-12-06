@@ -4,7 +4,7 @@ Express + PostgreSQL 기반 SNS. 서버 진입점은 `server.js` 하나야.
 
 ## 요구 사항
 
-- Node.js 22 이상 (`package.json` engines)
+- Node.js 24.12 이상 (`package.json` engines, `.node-version`으로 고정)
 - PostgreSQL (로컬 개발은 없으면 `data/` JSON으로 동작)
 - 선택: Cloudinary(미디어), Resend/Brevo(이메일 OTP), Firebase(FCM), APNs(iOS)
 
