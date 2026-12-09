@@ -14,6 +14,7 @@
   function loadMedia() {
     load("/media-preview.js", loadApp, loadApp);
   }
+  load("/i18n.js");
   load("/pow.js", loadMedia, loadMedia);
   function loadScreenCall() {
     load("/screen-call.js");

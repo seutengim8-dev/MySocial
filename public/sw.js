@@ -1,8 +1,9 @@
-const CACHE_NAME = "mysocial-pwa-v8";
+const CACHE_NAME = "mysocial-pwa-v9";
 const CORE_ASSETS = [
   "/",
   "/index.html",
   "/app.js",
+  "/i18n.js",
   "/pow.js",
   "/public-app-FIXED.js",
   "/screen-call.js",

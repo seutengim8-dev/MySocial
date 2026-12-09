@@ -2209,7 +2209,11 @@ for (const sig of ["SIGTERM", "SIGINT"])
 initStorage()
   .then(async () => {
     if (!pool) cleanupDeletedMedia();
-    app.listen(PORT, () => console.log("MySocial " + APP_VERSION + " 실행 중: http://localhost:" + PORT));
+    app.listen(PORT, () => {
+      console.log("MySocial " + APP_VERSION + " 실행 중: http://localhost:" + PORT);
+      const turnUrls = String(process.env.TURN_URLS || "").split(",").map((u) => u.trim()).filter(Boolean);
+      console.log(turnUrls.length ? "TURN relay configured (" + turnUrls.length + " urls)" : "TURN relay not configured — STUN only");
+    });
     acquireWriterLease();
   })
   .catch((err) => {
