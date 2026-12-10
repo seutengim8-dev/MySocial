@@ -728,6 +728,80 @@
       "屏幕连接失败，跨网络连接需要配置 TURN。",
       "画面接続に失敗しました。異なるネットワーク間では TURN の設定が必要です。",
     ],
+    "📡 근거리 통신": ["📡 Nearby", "📡 附近通信", "📡 近距離通信"],
+    "근거리 통신 (인터넷 없이)": [
+      "Nearby chat (no internet)",
+      "附近通信（无需网络）",
+      "近距離通信（インターネット不要）",
+    ],
+    "인터넷 없이 가까운 기기끼리 메시지를 주고받아. (약 10~30m, 양쪽 모두 MySocial 앱 필요)": [
+      "Message nearby devices without internet. (About 10–30 m; both devices need the MySocial app)",
+      "无需网络即可与附近设备互发消息。（约10~30米，双方都需要 MySocial 应用）",
+      "インターネットなしで近くの端末とメッセージできる。（約10〜30m、両方とも MySocial アプリが必要）",
+    ],
+    "켜는 중...": ["Starting...", "正在开启...", "起動中..."],
+    "검색 중": ["Searching", "搜索中", "検索中"],
+    "꺼짐": ["Off", "已关闭", "オフ"],
+    "오류": ["Error", "错误", "エラー"],
+    "켜기": ["Turn on", "开启", "オンにする"],
+    "내 표시 이름": ["My display name", "我的昵称", "表示名"],
+    "가까운 기기": ["Nearby devices", "附近设备", "近くの端末"],
+    "근거리 모드를 켜면 주변 기기를 찾아.": [
+      "Turn on nearby mode to find devices around you.",
+      "开启附近模式即可搜索周围设备。",
+      "近距離モードをオンにすると周囲の端末を探します。",
+    ],
+    "주변 기기를 찾는 중... 상대도 근거리 모드를 켜야 보여.": [
+      "Searching for nearby devices... the other person must turn on nearby mode too.",
+      "正在搜索附近设备……对方也需要开启附近模式。",
+      "近くの端末を検索中…相手も近距離モードをオンにする必要があります。",
+    ],
+    "메시지를 입력...": ["Type a message...", "输入消息...", "メッセージを入力..."],
+    "화면을 닫으면 근거리 모드가 꺼져.": [
+      "Closing this screen turns off nearby mode.",
+      "关闭此界面后附近模式也会关闭。",
+      "画面を閉じると近距離モードがオフになります。",
+    ],
+    "내 표시 이름을 먼저 적어 줘.": [
+      "Enter your display name first.",
+      "请先输入你的昵称。",
+      "先に表示名を入力してください。",
+    ],
+    "연결됨 · 눌러서 대화": [
+      "Connected · tap to chat",
+      "已连接 · 点按聊天",
+      "接続済み · タップでチャット",
+    ],
+    "눌러서 연결": ["Tap to connect", "点按连接", "タップして接続"],
+    "첫 메시지를 보내 봐. 인터넷 없이도 전달돼.": [
+      "Send the first message. It works without internet.",
+      "发送第一条消息吧，无需网络也能送达。",
+      "最初のメッセージを送ってみて。インターネットなしでも届きます。",
+    ],
+    "먼저 상대와 연결해 줘.": [
+      "Connect to the other person first.",
+      "请先与对方建立连接。",
+      "先に相手と接続してください。",
+    ],
+    "근거리 모드를 켜지 못했어.": [
+      "Couldn't turn on nearby mode.",
+      "无法开启附近模式。",
+      "近距離モードをオンにできませんでした。",
+    ],
+    "전송하지 못했어.": ["Couldn't send the message.", "消息发送失败。", "送信できませんでした。"],
+    "연결하지 못했어.": ["Couldn't connect.", "无法连接。", "接続できませんでした。"],
+    "연결하지 못했어. 상대가 근거리 모드를 켰는지 확인해 줘.": [
+      "Couldn't connect. Check that the other person has nearby mode on.",
+      "无法连接。请确认对方已开启附近模式。",
+      "接続できません。相手が近距離モードをオンにしているか確認してください。",
+    ],
+    "MySocial 사용자": ["MySocial user", "MySocial 用户", "MySocial ユーザー"],
+    "상대": ["The other person", "对方", "相手"],
+    "근거리 모드를 먼저 켜 줘.": [
+      "Turn on nearby mode first.",
+      "请先开启附近模式。",
+      "先に近距離モードをオンにしてください。",
+    ],
   };
 
   // Dynamic strings: numbers, names, dates, status values.
@@ -857,6 +931,21 @@
     } },
     { re: /^오늘$/, f: function (m, l) { return l === "en" ? "Today" : l === "zh" ? "今天" : "今日"; } },
     { re: /^방금$/, f: function (m, l) { return l === "en" ? "Just now" : l === "zh" ? "刚刚" : "たった今"; } },
+    { re: /^(.+)에 연결하는 중\.\.\.$/, f: function (m, l) {
+      if (l === "en") return "Connecting to " + m[1] + "...";
+      if (l === "zh") return "正在连接 " + m[1] + "...";
+      return m[1] + " に接続中...";
+    } },
+    { re: /^(.+) \(근거리\)$/, f: function (m, l) {
+      if (l === "en") return m[1] + " (nearby)";
+      if (l === "zh") return m[1] + "（附近）";
+      return m[1] + "（近く）";
+    } },
+    { re: /^(.+)와의 연결이 끊겼어\.$/, f: function (m, l) {
+      if (l === "en") return "Connection to " + m[1] + " was lost.";
+      if (l === "zh") return "与 " + m[1] + " 的连接已断开。";
+      return m[1] + " との接続が切れました。";
+    } },
   ];
 
   var lang = "ko";

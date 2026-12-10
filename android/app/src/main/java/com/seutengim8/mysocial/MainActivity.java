@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(MySocialScreenCapturePlugin.class);
         registerPlugin(MySocialUpdaterPlugin.class);
+        registerPlugin(MySocialNearbyPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

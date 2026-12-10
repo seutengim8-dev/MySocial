@@ -1,9 +1,9 @@
 {
-  "versionCode": 6,
-  "versionName": "4.8.2",
+  "versionCode": 7,
+  "versionName": "4.9.0",
   "url": "/downloads/mysocial.apk",
-  "sha256": "9614408731ebd3addbf47fe8f3e0d511a341ad3057f497db26451f117a998d48",
-  "size": 3668811,
-  "notes": "마이크 권한·통화·화면공유 오류 수정, 로그아웃 상태 불필요 요청 제거",
-  "publishedAt": "2026-12-06T09:56:03.233Z"
+  "sha256": "525bc81978d3340c2e7d85649bf373a81ea8c0edef1380ad47990d699e61cf69",
+  "size": 3827571,
+  "notes": "인터넷 없이 근거리 메시지 (Nearby)",
+  "publishedAt": "2026-12-10T12:41:27.499Z"
 }

@@ -69,3 +69,26 @@ test("core UI strings from index.html and screen-call are covered", () => {
     }
   }
 });
+
+test("nearby (offline) UI strings translate and dynamic names compose", () => {
+  const nearby = [
+    "📡 근거리 통신",
+    "가까운 기기",
+    "내 표시 이름",
+    "눌러서 연결",
+    "연결됨 · 눌러서 대화",
+    "메시지를 입력...",
+    "첫 메시지를 보내 봐. 인터넷 없이도 전달돼.",
+    "화면을 닫으면 근거리 모드가 꺼져.",
+    "근거리 모드를 켜면 주변 기기를 찾아.",
+    "주변 기기를 찾는 중... 상대도 근거리 모드를 켜야 보여.",
+  ];
+  for (const s of nearby) {
+    for (const lang of ["en", "zh", "ja"]) {
+      assert.notEqual(translate(s, lang), s, `${s} (${lang})`);
+    }
+  }
+  assert.equal(translate("지은 (근거리)", "en"), "지은 (nearby)");
+  assert.equal(translate("지은에 연결하는 중...", "zh"), "正在连接 지은...");
+  assert.equal(translate("지은와의 연결이 끊겼어.", "ja"), "지은 との接続が切れました。");
+});
