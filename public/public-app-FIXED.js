@@ -59,7 +59,9 @@ async function syncApp(){
 }
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&me){pollTick=0;syncApp()}});
 async function refresh(){try{let g=await api("/api/groups");groups=g.groups;groupInvites=g.invites||[];renderUsers();renderGroups();renderGroupInvites();await renderRecent()}catch{}}
-async function login(){$("signupExtra").classList.add("hidden");try{const d=await api("/api/login",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value})});if(d.user){me=d.user;enter();return}if(d.requiresEmailVerification){$("otpBox").classList.remove("hidden");$("authMsg").textContent=d.message||"인증번호를 보냈어.";$("otpCode").value="";$("otpCode").focus()}}catch(e){$("authMsg").textContent=e.message}}
+function trustedToken(){try{return localStorage.getItem("msTrustedToken")||""}catch{return""}}
+function saveTrustedToken(t){if(!t)return;try{localStorage.setItem("msTrustedToken",t)}catch{}}
+async function login(){$("signupExtra").classList.add("hidden");try{const d=await api("/api/login",{method:"POST",body:JSON.stringify({email:$("email").value,password:$("password").value,deviceToken:trustedToken()||undefined})});saveTrustedToken(d.deviceToken);if(d.user){me=d.user;enter();return}if(d.requiresEmailVerification){$("otpBox").classList.remove("hidden");$("authMsg").textContent=d.message||"인증번호를 보냈어.";$("otpCode").value="";$("otpCode").focus()}}catch(e){$("authMsg").textContent=e.message}}
 $("signIn").onclick=login;
 let tsWidgetId=null,tsToken="",tsEnabled=false;
 function resetTurnstile(){tsToken="";if(window.turnstile&&tsWidgetId!==null){try{window.turnstile.reset(tsWidgetId)}catch{}}}
@@ -96,7 +98,7 @@ $("signUp").onclick=async()=>{
  }catch(e){$("authMsg").textContent=e.message;resetTurnstile()}
 };
 {const latestBirth=new Date();latestBirth.setUTCFullYear(latestBirth.getUTCFullYear()-14);$("birthDate").max=latestBirth.toISOString().slice(0,10)}
-$("otpVerify").onclick=async()=>{try{me=(await api("/api/login/verify",{method:"POST",body:JSON.stringify({code:$("otpCode").value.trim()})})).user;enter()}catch(e){$("authMsg").textContent=e.message}};
+$("otpVerify").onclick=async()=>{try{const d=await api("/api/login/verify",{method:"POST",body:JSON.stringify({code:$("otpCode").value.trim()})});saveTrustedToken(d.deviceToken);me=d.user;enter()}catch(e){$("authMsg").textContent=e.message}};
 $("otpResend").onclick=async()=>{try{const d=await api("/api/login/resend",{method:"POST"});$("authMsg").textContent=d.message||"다시 보냈어."}catch(e){$("authMsg").textContent=e.message}};
 $("logoutBtn").onclick=async()=>{await api("/api/logout",{method:"POST"});location.reload()};
 function renderOperators(){const ops=searchResults.filter(u=>u.role==="admin");$("operatorSection").classList.toggle("hidden",!ops.length);$("operatorList").innerHTML=ops.map(u=>`<div class="userrow" data-op="${u.id}"><div class="avatar">🛡️</div><div class="meta"><strong>${esc(u.display_name)}</strong></div></div>`).join("");document.querySelectorAll("[data-op]").forEach(x=>x.onclick=()=>choose(searchResults.find(u=>u.id===x.dataset.op)))}

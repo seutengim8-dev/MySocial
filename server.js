@@ -170,6 +170,7 @@ fs.mkdirSync(path.join(PUB, "uploads"), { recursive: true });
 const { pool, db, keys, save, initStorage, flushAll, reload } = require("./db");
 const { createMessageStore } = require("./lib/message-store");
 const { createMailer } = require("./lib/mailer");
+const trustedDevices = require("./lib/trusted-devices");
 const { createTurnstile } = require("./lib/turnstile");
 const messages = createMessageStore({ pool, db, save });
 const otpAttempts = createOtpAttempts({ pool });
@@ -689,7 +690,7 @@ async function sendExistingAccountNotice(to) {
   if (!emailOtpReady) return;
   return mailer.send({
     to,
-    kind: "signup",
+    kind: "notice",
     subject: "MySocial 가입 시도 안내",
     html: `<div style="font-family:Arial,sans-serif"><h2>이미 MySocial 계정이 있어요</h2><p>이 이메일로 가입을 시도했지만 이미 계정이 있어. 로그인 화면에서 비밀번호를 입력한 뒤 인증번호를 받아 줘.</p><p>본인이 요청하지 않았다면 이 메일을 무시해도 돼.</p></div>`,
   });
@@ -795,6 +796,7 @@ app.get("/api/health", (q, s) =>
     storage: pool ? "postgresql" : "local-json",
     media: cloudinaryEnabled ? "cloudinary" : "local-disk",
     mail: mailer.ready ? mailer.providers : [],
+    mailBudget: mailer.ready ? mailer.budget() : null,
   }),
 );
 app.get("/api/auth/config", (q, s) =>
@@ -820,6 +822,33 @@ const guard = (fn) => (q, s, n) =>
   });
 const regen = (q) => new Promise((res, rej) => q.session.regenerate((e) => (e ? rej(e) : res())));
 const saveSess = (q) => new Promise((res, rej) => q.session.save((e) => (e ? rej(e) : res())));
+// 기기 토큰: 같은 기기에서 다음 로그인은 이메일 OTP를 건너뛴다. (메일 한도 절약)
+// 운영자 계정은 2단계 인증을 계속 요구한다.
+const TRUSTED_DEVICE_DAYS = (() => {
+  const n = Number.parseInt(process.env.MAIL_TRUSTED_DEVICE_DAYS || "", 10);
+  return Number.isFinite(n) && n > 0 && n <= 400 ? n : 180;
+})();
+function issueTrustedToken(u) {
+  if (!u || u.role === "admin") return null;
+  try {
+    return trustedDevices.issueToken(db.trustedDevices, { userId: u.id, ttlDays: TRUSTED_DEVICE_DAYS });
+  } catch (e) {
+    console.error("기기 토큰 발급 실패:", e.message);
+    return null;
+  }
+}
+async function finishSession(q, u, remember) {
+  await regen(q);
+  q.session.uid = u.id;
+  if (remember === false) {
+    q.session.cookie.originalMaxAge = null;
+    q.session.cookie.maxAge = null;
+  } else {
+    q.session.cookie.originalMaxAge = REMEMBER_MS;
+    q.session.cookie.maxAge = REMEMBER_MS;
+  }
+  await saveSess(q);
+}
 const newCode = () => String(crypto.randomInt(0, 1000000)).padStart(6, "0");
 const hashCode = (c) => crypto.createHash("sha256").update(c).digest("hex");
 // 가입: 이메일로 인증번호를 보내고, 인증을 통과해야 계정이 만들어진다(이메일 선점/운영자 이메일 가로채기 방지).
@@ -902,6 +931,18 @@ app.post("/api/login", authLimiter, guard(async (q, s) => {
   )
     return s.status(401).json({ error: "이메일 또는 비밀번호가 맞지 않아." });
   if (u.suspended) return s.status(403).json({ error: "이용이 정지된 계정이야." });
+  // 이미 인증한 기기면 메일을 보내지 않고 바로 로그인한다. (비밀번호는 위에서 확인됨)
+  const deviceToken = clean(q.body.deviceToken, 200);
+  if (u.role !== "admin" && deviceToken) {
+    const trusted = trustedDevices.findToken(db.trustedDevices, { userId: u.id, token: deviceToken });
+    if (trusted) {
+      trustedDevices.revokeToken(db.trustedDevices, trusted);
+      const fresh = issueTrustedToken(u);
+      await save("trustedDevices");
+      await finishSession(q, u, q.body.remember);
+      return s.json({ user: safe(u), ...(fresh ? { deviceToken: fresh } : {}) });
+    }
+  }
   if (!emailOtpReady)
     return s.status(503).json({
       error:
@@ -979,17 +1020,10 @@ app.post("/api/login/verify", otpLimiter, guard(async (q, s) => {
     }
   }
   otpAttempts.reset(c.attemptId);
-  await regen(q);
-  q.session.uid = u.id;
-  if (c.remember === false) {
-    q.session.cookie.originalMaxAge = null;
-    q.session.cookie.maxAge = null;
-  } else {
-    q.session.cookie.originalMaxAge = REMEMBER_MS;
-    q.session.cookie.maxAge = REMEMBER_MS;
-  }
-  await saveSess(q);
-  s.json({ user: safe(u) });
+  await finishSession(q, u, c.remember);
+  const deviceToken = issueTrustedToken(u);
+  if (deviceToken) await save("trustedDevices");
+  s.json({ user: safe(u), ...(deviceToken ? { deviceToken } : {}) });
 }));
 app.post("/api/login/resend", otpLimiter, guard(async (q, s) => {
   const c = q.session.loginChallenge;
@@ -2213,6 +2247,21 @@ initStorage()
       console.log("MySocial " + APP_VERSION + " 실행 중: http://localhost:" + PORT);
       const turnUrls = String(process.env.TURN_URLS || "").split(",").map((u) => u.trim()).filter(Boolean);
       console.log(turnUrls.length ? "TURN relay configured (" + turnUrls.length + " urls)" : "TURN relay not configured — STUN only");
+      if (mailer.ready) {
+        const b = mailer.budget();
+        console.log(
+          "메일 한도: " + b.total + "통/일 (" + b.providers.map((p) => p.name + " " + p.cap).join(" + ") +
+            "), 로그인 예약 " + b.loginReserve + "통" +
+            (process.env.MAIL_DAILY_LIMIT ? " · MAIL_DAILY_LIMIT=" + process.env.MAIL_DAILY_LIMIT : ""),
+        );
+        if (b.total < b.capacity)
+          console.warn(
+            "[경고] MAIL_DAILY_LIMIT 설정(" + b.total + ")이 업체 한도 합(" + b.capacity +
+              ")보다 낮아서 무료 한도를 다 못 써. 이 환경변수를 지우면 더 쓸 수 있어.",
+          );
+      } else {
+        console.warn("[경고] 메일 발송 설정이 없어 이메일 인증을 쓸 수 없어. RESEND_API_KEY 또는 BREVO_API_KEY와 MAIL_FROM을 등록해 줘.");
+      }
     });
     acquireWriterLease();
   })

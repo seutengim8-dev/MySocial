@@ -51,6 +51,9 @@ const SPECS = {
   deviceTokens: { table: "ms_device_tokens", pk: ["id"], cols: [
     ["id", "id", "text"], ["user", "user_id", "text"], ["platform", "platform", "text"], ["token", "token", "text"],
     ["voipToken", "voip_token", "text"], ["created_at", "created_at", "ts"], ["updated_at", "updated_at", "ts"]] },
+  trustedDevices: { table: "ms_trusted_devices", pk: ["id"], cols: [
+    ["id", "id", "text"], ["user", "user_id", "text"], ["hash", "token_hash", "text"],
+    ["created_at", "created_at", "ts"], ["expires_at", "expires_at", "ts"]] },
   // 운영자 로그는 배열이 최신순(unshift)이라서 desc: 불러올 때 seq 내림차순으로 읽는다.
   adminLogs: { table: "ms_admin_logs", pk: ["id"], desc: true, cols: [
     ["id", "id", "text"], ["actor", "actor", "text"], ["actorName", "actor_name", "text"], ["action", "action", "text"],

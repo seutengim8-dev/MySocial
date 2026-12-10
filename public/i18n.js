@@ -802,6 +802,31 @@
       "请先开启附近模式。",
       "先に近距離モードをオンにしてください。",
     ],
+    "오늘 메일 발송 한도를 넘었어. 잠시 후 다시 시도해 줘.": [
+      "Today's email limit was reached. Try again later.",
+      "今日的邮件发送已达上限，请稍后再试。",
+      "本日のメール送信上限に達しました。しばらくしてから再試行してください。",
+    ],
+    "지금은 로그인 인증 메일만 보낼 수 있어. 잠시 후 다시 시도해 줘.": [
+      "Only login verification emails can be sent right now. Try again later.",
+      "现在只能发送登录验证邮件，请稍后再试。",
+      "現在はログイン認証メールのみ送信できます。しばらくしてから再試行してください。",
+    ],
+    "오늘 인증 메일 발송 한도를 넘었어. 잠시 후 다시 시도해 줘.": [
+      "Today's verification email limit was reached. Try again later.",
+      "今日的验证邮件发送已达上限，请稍后再试。",
+      "本日の認証メール送信上限に達しました。しばらくしてから再試行してください。",
+    ],
+    "이 이메일로 인증 메일을 너무 많이 보냈어. 잠시 후 다시 시도해 줘.": [
+      "Too many verification emails were sent to this address. Try again later.",
+      "该邮箱收到的验证邮件过多，请稍后再试。",
+      "このメールアドレスへの認証メール送信が多すぎます。しばらくしてから再試行してください。",
+    ],
+    "인증 메일을 보내지 못했어. 잠시 후 다시 시도해 줘.": [
+      "Couldn't send the verification email. Try again later.",
+      "无法发送验证邮件，请稍后再试。",
+      "認証メールを送信できませんでした。しばらくしてから再試行してください。",
+    ],
   };
 
   // Dynamic strings: numbers, names, dates, status values.

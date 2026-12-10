@@ -75,3 +75,50 @@ test("send: 같은 이메일에는 시간당 5통까지만 보낸다", async () 
   await assert.rejects(mailer.send({ to: "A@B.C", subject: "s", html: "h" }), /너무 많이/);
   assert.equal(f.calls.length, 5);
 });
+
+test("기본 한도는 업체별 무료 한도를 합쳐서 계산한다", () => {
+  const mailer = createMailer({ env: baseEnv, fetchImpl: fakeFetch({}).fetch, log: quiet });
+  const b = mailer.budget();
+  assert.equal(b.capacity, 400);
+  assert.equal(b.total, 400);
+  assert.deepEqual(b.providers.map(p => [p.name, p.cap]), [["resend", 100], ["brevo", 300]]);
+});
+
+test("한 업체의 하루 한도를 다 쓰면 다음 업체로 넘어간다", async () => {
+  const f = fakeFetch({});
+  const mailer = createMailer({
+    env: { ...baseEnv, MAIL_RESEND_DAILY_LIMIT: "1" },
+    fetchImpl: f.fetch,
+    log: quiet,
+  });
+  assert.equal(await mailer.send({ to: "a@b.c", subject: "s", html: "h" }), "resend");
+  assert.equal(await mailer.send({ to: "c@d.e", subject: "s", html: "h" }), "brevo");
+  assert.equal(f.calls.length, 2);
+});
+
+test("429를 받은 업체는 그날 다시 호출하지 않는다", async () => {
+  const f = fakeFetch({ resend: 429 });
+  const mailer = createMailer({ env: baseEnv, fetchImpl: f.fetch, log: quiet });
+  assert.equal(await mailer.send({ to: "a@b.c", subject: "s", html: "h" }), "brevo");
+  assert.equal(await mailer.send({ to: "c@d.e", subject: "s", html: "h" }), "brevo");
+  assert.equal(f.calls.length, 3);
+  assert.match(f.calls[1].url, /brevo/);
+  assert.match(f.calls[2].url, /brevo/);
+  assert.equal(mailer.budget().providers[0].quotaHit, true);
+});
+
+test("한도가 얼마 남지 않으면 로그인 몫을 남기고 가입 메일을 거부한다", async () => {
+  const f = fakeFetch({});
+  const mailer = createMailer({
+    env: { ...baseEnv, MAIL_DAILY_LIMIT: "3", MAIL_LOGIN_RESERVE: "1" },
+    fetchImpl: f.fetch,
+    log: quiet,
+  });
+  await mailer.send({ to: "s1@b.c", subject: "s", html: "h", kind: "signup" });
+  await mailer.send({ to: "s2@b.c", subject: "s", html: "h", kind: "signup" });
+  await assert.rejects(
+    mailer.send({ to: "s3@b.c", subject: "s", html: "h", kind: "signup" }),
+    /로그인 인증 메일만/,
+  );
+  assert.equal(await mailer.send({ to: "l1@b.c", subject: "s", html: "h", kind: "login" }), "resend");
+});
