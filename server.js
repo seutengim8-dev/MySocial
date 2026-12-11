@@ -121,7 +121,7 @@ function sendPush(userId, payload) {
         kind: String(payload.kind || "message"),
         title: String(payload.title || "MySocial"),
         body: String(payload.body || "새 알림이 도착했어."),
-        url: String(payload.url || "/"),
+        url: String(payload.url || "/app"),
         tag: String(payload.tag || "mysocial"),
         callId: String(payload.callId || ""),
       };
@@ -480,6 +480,10 @@ app.use(
     setHeaders: (res) => res.set("Cache-Control", "private, max-age=86400"),
   }),
 );
+app.get("/", (q, s) => s.sendFile(path.join(PUB, "landing.html")));
+app.get("/app", (q, s) => s.sendFile(path.join(PUB, "index.html")));
+app.get("/guide", (q, s) => s.sendFile(path.join(PUB, "guide.html")));
+app.get("/index.html", (q, s) => s.redirect(301, "/app"));
 app.use(express.static(PUB));
 // 업로드: 파일은 메모리에 통째로 올리지 않고 임시 디스크에 받은 뒤, 앞부분(매직 바이트)만 읽어 종류를 확인한다.
 // Cloudinary로는 스트리밍하고, 로컬 모드에서는 임시 파일을 그대로 옮긴다.
@@ -666,6 +670,7 @@ const reportLimiter = rateLimit({
   message: { error: "신고를 너무 많이 보냈어. 잠시 후 다시 시도해 줘." },
 });
 const TERMS_VERSION = "2026-11-29",
+  PRIVACY_VERSION = "2026-12-11",
   APP_VERSION = "4.9.0",
   CONTACT_EMAIL = (process.env.CONTACT_EMAIL || "").trim();
 if (production && !CONTACT_EMAIL)
@@ -1293,7 +1298,7 @@ app.post("/api/messages", msgLimiter, (q, s) =>
       kind: "message",
       title: q.user.display_name || "새 메시지",
       body: clean(content, 180) || "사진 또는 파일이 도착했어.",
-      url: "/",
+      url: "/app",
       tag: "message-" + m.id,
       requireInteraction: false,
       sender: q.user.display_name || "MySocial 친구",
@@ -1436,7 +1441,7 @@ app.post("/api/groups", groupLimiter, (q, s) =>
         kind: "group-invite",
         title: "👥 그룹 초대",
         body: `${q.user.display_name || "친구"} 님이 '${name}' 그룹에 초대했어. 수락하면 참여돼.`,
-        url: "/",
+        url: "/app",
         tag: "group-invite-" + g.id,
       });
     s.status(201).json({ group: groupView(g) });
@@ -1459,7 +1464,7 @@ app.post("/api/groups/:gid/invite", friendLimiter, (q, s) =>
       kind: "group-invite",
       title: "👥 그룹 초대",
       body: `${q.user.display_name || "친구"} 님이 '${g.name}' 그룹에 초대했어. 수락하면 참여돼.`,
-      url: "/",
+      url: "/app",
       tag: "group-invite-" + g.id,
     });
     s.status(201).json({ invite: g.invites.find((i) => i.user === uid) });
@@ -1517,7 +1522,7 @@ app.post("/api/groups/:gid/messages", msgLimiter, (q, s) =>
         sendPush(member, {
           title: "MySocial 그룹 메시지",
           body: m.content.slice(0, 100) || "새 메시지가 도착했어.",
-          url: "/",
+          url: "/app",
           tag: "group-" + g.id,
         });
     }
@@ -2049,7 +2054,7 @@ app.post("/api/calls", callLimiter, (q, s) =>
       callId: c.id,
       title: (mode === "screen" ? "🖥️ " : "📞 ") + callerName,
       body: mode === "screen" ? "화면 공유 요청 · MySocial" : "수신 전화 · MySocial 음성 통화",
-      url: "/?incomingCall=" + encodeURIComponent(c.id),
+      url: "/app?incomingCall=" + encodeURIComponent(c.id),
       tag: "call-" + c.id,
       requireInteraction: true,
       sender: callerName,
@@ -2088,7 +2093,7 @@ app.patch("/api/calls/:cid", (q, s) =>
         callId: c.id,
         title: "📵 부재중 전화",
         body: (q.user.display_name || "MySocial 친구") + " 님의 전화를 놓쳤어.",
-        url: "/",
+        url: "/app",
         tag: "call-" + c.id,
       });
     if (q.body.answer) c.answer = { type: "answer", sdp: q.body.answer.sdp };
@@ -2153,7 +2158,7 @@ setInterval(async () => {
         sendPush(a.user, {
           title: "⏰ MySocial 알람",
           body: a.label || "설정한 알람 시간이야.",
-          url: "/",
+          url: "/app",
           tag: "alarm-" + a.id,
         });
       else if (!a.repeat && t - due < 10 * 60 * 1000) continue;
@@ -2176,7 +2181,7 @@ setInterval(async () => {
 // 이용약관/개인정보 처리방침: 서버 환경변수(CONTACT_EMAIL)를 끼워 넣어서 보여준다.
 const htmlEsc = (v) =>
   String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-function legalPage(file) {
+function legalPage(file, version) {
   return (q, s) =>
     fs.readFile(path.join(__dirname, "legal", file), "utf8", (e, t) => {
       if (e) return s.status(404).send("Not found");
@@ -2185,12 +2190,12 @@ function legalPage(file) {
           .split("{{CONTACT}}")
           .join(CONTACT_EMAIL ? htmlEsc(CONTACT_EMAIL) : "운영자 이메일 미설정")
           .split("{{VERSION}}")
-          .join(TERMS_VERSION),
+          .join(version),
       );
     });
 }
-app.get("/terms", legalPage("terms.html"));
-app.get("/privacy", legalPage("privacy.html"));
+app.get("/terms", legalPage("terms.html", TERMS_VERSION));
+app.get("/privacy", legalPage("privacy.html", PRIVACY_VERSION));
 
 // 통화 정리: 1분 넘게 받지 않은 전화는 부재중 처리하고, 24시간 지난 통화 기록(연결 정보 포함)은 삭제한다.
 setInterval(async () => {

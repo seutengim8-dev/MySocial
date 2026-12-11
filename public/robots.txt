@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /app
+Disallow: /media
+Disallow: /uploads/
+
+Sitemap: https://themysocialkorea.com/sitemap.xml
