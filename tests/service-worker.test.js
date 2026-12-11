@@ -70,3 +70,39 @@ test("service worker activation deletes the previous app cache", async () => {
 
   assert.deepEqual(deletedCaches, ["mysocial-pwa-v3", "mysocial-pwa-v4", "mysocial-pwa-v5", "mysocial-pwa-v6"]);
 });
+
+test("service worker caches the public home and signed-in app under separate paths", async () => {
+  const source = fs.readFileSync(path.join(__dirname, "../public/sw.js"), "utf8");
+  const listeners = {};
+  const cachedPaths = [];
+  const context = {
+    URL,
+    self: {
+      location: { origin: "https://mysocial.example" },
+      addEventListener: (name, handler) => { listeners[name] = handler; },
+    },
+    caches: {
+      open: async () => ({
+        put: async (key) => { cachedPaths.push(key); },
+      }),
+      match: async () => null,
+    },
+    fetch: async () => ({ ok: true, clone: () => ({ cached: true }) }),
+  };
+  vm.runInNewContext(source, context);
+
+  for (const pathname of ["/", "/app"]) {
+    let response;
+    listeners.fetch({
+      request: {
+        url: `https://mysocial.example${pathname}`,
+        method: "GET",
+        mode: "navigate",
+      },
+      respondWith: (promise) => { response = promise; },
+    });
+    await response;
+  }
+
+  assert.deepEqual(cachedPaths, ["/", "/app"]);
+});

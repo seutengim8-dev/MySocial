@@ -21,8 +21,9 @@ async function registerNativePush(){
    await plugin.addListener('registrationError',e=>console.warn('Native push 등록 실패:',e));
    await plugin.addListener('pushNotificationActionPerformed',event=>{
     const data=event.notification?.data||{};
-    if(data.callId)location.href='/?incomingCall='+encodeURIComponent(data.callId);
-    else if(data.url)location.href=data.url;
+    const appPath=(path)=>['android','ios'].includes(cap.getPlatform?.())?path.replace(/^\/app(?=[?#]|$)/,'/'):path;
+    if(data.callId)location.href=appPath('/app')+'?incomingCall='+encodeURIComponent(data.callId);
+    else if(data.url)location.href=appPath(data.url);
    });
   }
   let permission=await plugin.checkPermissions();

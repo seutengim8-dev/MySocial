@@ -1,6 +1,11 @@
-const CACHE_NAME = "mysocial-pwa-v10";
+const CACHE_NAME = "mysocial-pwa-v11";
 const CORE_ASSETS = [
   "/",
+  "/app",
+  "/guide",
+  "/terms",
+  "/privacy",
+  "/download",
   "/index.html",
   "/app.js",
   "/i18n.js",
@@ -42,13 +47,19 @@ self.addEventListener("fetch", event => {
     return;
   }
   if (event.request.mode === "navigate") {
-    event.respondWith(fetch(event.request).then(response => {
-      if (response && response.ok) {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put("/", copy));
+    const cacheKey = url.origin === self.location.origin ? url.pathname : "/index.html";
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(event.request);
+        if (response && response.ok && url.origin === self.location.origin) {
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(cacheKey, response.clone());
+        }
+        return response;
+      } catch {
+        return (await caches.match(cacheKey)) || caches.match("/index.html");
       }
-      return response;
-    }).catch(() => caches.match("/index.html")));
+    })());
     return;
   }
   const isAppShell = url.origin === self.location.origin &&
@@ -85,7 +96,7 @@ self.addEventListener("fetch", event => {
 });
 
 self.addEventListener("push",event=>{
-  let data={title:"MySocial",body:"새 알림이 도착했어.",url:"/",tag:"mysocial",kind:"message"};
+  let data={title:"MySocial",body:"새 알림이 도착했어.",url:"/app",tag:"mysocial",kind:"message"};
   try{if(event.data){const raw=event.data.json();data={...data,...raw}}}catch{try{data.body=event.data.text()}catch{}}
   const isCall=data.kind==="incoming-call";
   const options={
@@ -95,7 +106,7 @@ self.addEventListener("push",event=>{
     silent:false,requireInteraction:isCall,
     vibrate:isCall?[500,250,500,250,900]:[250,120,250],
     timestamp:Date.now(),
-    data:{url:data.url||"/",kind:data.kind||"message",callId:data.callId||null}
+    data:{url:data.url||"/app",kind:data.kind||"message",callId:data.callId||null}
   };
   if(isCall)options.actions=[{action:"open",title:"전화 화면 열기"}];
   event.waitUntil(self.registration.showNotification(data.title||"MySocial",options));
@@ -103,7 +114,7 @@ self.addEventListener("push",event=>{
 self.addEventListener("notificationclick",event=>{
   event.notification.close();
   const data=event.notification.data||{};
-  const url=data.url||"/";
+  const url=!data.url||data.url==="/" ? "/app" : data.url.startsWith("/?") ? "/app"+data.url.slice(1) : data.url;
   event.waitUntil((async()=>{
     const list=await clients.matchAll({type:"window",includeUncontrolled:true});
     for(const client of list){
