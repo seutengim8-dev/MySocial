@@ -58,3 +58,8 @@ test("privacy policy explains Google advertising cookies and opt-out choices", (
   assert.match(privacy, /https:\/\/www\.google\.com\/settings\/ads/);
   assert.match(privacy, /https:\/\/www\.aboutads\.info\/choices/);
 });
+
+test("ads.txt authorizes the publisher used by public pages", () => {
+  const publisher = read("public/landing.html").match(/client=ca-(pub-\d+)/)[1];
+  assert.equal(read("public/ads.txt").trim(), `google.com, ${publisher}, DIRECT, f08c47fec0942fa0`);
+});
