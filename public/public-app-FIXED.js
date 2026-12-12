@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);let me=null,users=[],searchResults=[],searchSeq=0,active=null,groups=[],groupInvites=[],friendUsers=[],friendIds=new Set(),activeGroup=null,poll,rtc=null,callId=null,callRole=null,remoteIceSeen=0,muted=false,seenIncoming=null;
 let pollBusy=false,lastPaintKey=null,lastPaintSignatures=new Map(),conversationSnapshot=[];
-async function api(url,opt={}){let r=await fetch(url,{...opt,headers:{"Content-Type":"application/json",...(opt.headers||{})}}),d=await r.json().catch(()=>({}));if(r.status===401&&me&&!window.__msAuthExpired){window.__msAuthExpired=true;setTimeout(()=>location.reload(),0)}if(!r.ok)throw Error(d.error||"요청 실패");return d}
+async function api(url,opt={}){let r=await fetch(url,{...opt,headers:{"Content-Type":"application/json",...(opt.headers||{})}}),d=await r.json().catch(()=>({}));if(r.status===401&&me&&!window.__msAuthExpired){window.__msAuthExpired=true;setTimeout(()=>location.reload(),0)}if(!r.ok){const e=Error(d.error||"요청 실패");e.status=r.status;throw e}return d}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function toast(t){$("toasts").textContent=t;$("toasts").className="toast";setTimeout(()=>$("toasts").className="",2500)}
 async function syncExistingPush(){try{if(!me||!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)||Notification.permission!=="granted")return;const k=await api("/api/push/public-key");if(!k.enabled)return;const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();if(sub)await api("/api/push/subscribe",{method:"POST",body:JSON.stringify({subscription:sub})});}catch(e){console.warn("푸시 구독 동기화 실패:",e.message)}}
@@ -298,4 +298,19 @@ $("adminReports").onclick=async e=>{const b=e.target.closest("button");if(!b)ret
 $("adminBtn").onclick=async()=>{$("adminModal").classList.remove("hidden");await loadAdminReports()};$("adminClose").onclick=()=>$("adminModal").classList.add("hidden");
 
 // Restore an existing server session when a user opens MySocial from a push notification.
-(async()=>{try{const d=await api("/api/me");if(d.user){me=d.user;enter();}}catch{}})();
+async function restoreSession(){
+ $("signIn").disabled=$("signUp").disabled=true;
+ try{
+  const d=await api("/api/me");
+  $("authMsg").textContent="";
+  if(d.user){me=d.user;enter();return}
+ }catch(e){
+  if(!e.status||e.status>=500){
+   $("authMsg").textContent="서버에 연결하지 못했어. 잠시 후 자동으로 다시 확인할게.";
+   setTimeout(restoreSession,3000);return;
+  }
+  $("authMsg").textContent=e.status===401?"":e.message;
+ }
+ $("signIn").disabled=$("signUp").disabled=false;
+}
+restoreSession();

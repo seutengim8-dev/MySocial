@@ -357,12 +357,8 @@ app.use("/api", (q, s, n) => {
   s.set("Cache-Control", "no-store");
   n();
 });
-// 쓰기 잠금을 넘겨받기 전에는 요청을 처리하지 않는다. (두 인스턴스가 각자 메모리로 덮어쓰는 것 방지)
-app.use((q, s, n) => {
-  if (writerReady || q.path === "/api/health") return n();
-  s.set("Retry-After", "3");
-  s.status(503).json({ error: "서버가 새 인스턴스로 전환 중이야. 잠시 후 다시 시도해 줘." });
-});
+// 쓰기 잠금을 넘겨받기 전에는 인증·데이터 요청을 막되 공개 앱 셸은 제공한다.
+app.use(require("./lib/writer-readiness").createWriterReadiness(() => writerReady));
 const apk = require("./lib/apk-download").createApkHandlers();
 const readLatestAppVersion = require("./lib/app-version").readLatest;
 app.get("/downloads/mysocial.apk", apk.download);
