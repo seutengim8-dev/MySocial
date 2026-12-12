@@ -517,14 +517,6 @@ const uploadIpLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: "업로드 요청이 너무 많아. 잠시 후 다시 시도해 줘." },
 });
-const reelLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  limit: 10,
-  keyGenerator: uploadKey,
-  standardHeaders: "draft-7",
-  legacyHeaders: false,
-  message: { error: "릴스를 너무 많이 올렸어. 잠시 후 다시 시도해 줘." },
-});
 const MAX_UPLOADS = Math.max(1, Math.min(4, Number(process.env.UPLOAD_CONCURRENCY) || 2));
 let activeUploads = 0;
 async function withUploadSlot(fn) {
@@ -1812,59 +1804,7 @@ app.post("/api/documents/export", documentExportLimiter, (q, s) =>
   auth(q, s, () => documentExportHandler(q, s)),
 );
 
-app.get("/api/reels", (q, s) =>
-  auth(q, s, async () =>
-    s.json({
-      reels: db.reels
-        .filter((r) => {
-          const a = db.users.find((u) => u.id === r.user);
-          return a && !a.suspended && !blockedEither(q.user.id, r.user);
-        })
-        .reverse(),
-    }),
-  ),
-);
-app.post("/api/reels", uploadIpLimiter, reelLimiter, (q, s, n) =>
-  auth(q, s, async () =>
-    upload.single("video")(q, s, async (e) => {
-      try {
-        if (e || !q.file) return s.status(400).json({ error: "영상 업로드 실패." });
-        if (production && !cloudinaryEnabled)
-          return s.status(503).json({ error: "공개 배포용 영상 저장소 설정이 필요해." });
-        const saved = await withUploadSlot(() => storeUpload(q.file, "video"));
-        let r = {
-          id: id(),
-          user: q.user.id,
-          url: saved.url,
-          caption: clean(q.body.caption, 200),
-          likes: [],
-          created_at: now(),
-        };
-        db.reels.push(r);
-        await save("reels");
-        s.status(201).json({ reel: r });
-      } catch (err) {
-        if (q.file?.path) await fs.promises.unlink(q.file.path).catch(() => {});
-        if (err instanceof UploadError) return s.status(400).json({ error: err.message });
-        if (err instanceof UploadBusy) return s.status(503).json({ error: err.message });
-        console.error(err);
-        s.status(500).json({ error: "영상 저장에 실패했어." });
-      }
-    }),
-  ),
-);
-app.post("/api/reels/:rid/like", (q, s) =>
-  auth(q, s, async () => {
-    let r = db.reels.find((x) => x.id === q.params.rid);
-    if (!r) return s.status(404).json({ error: "릴스가 없어." });
-    r.likes = r.likes || [];
-    r.likes = r.likes.includes(q.user.id) ? r.likes.filter((x) => x !== q.user.id) : [...r.likes, q.user.id];
-    await save("reels");
-    s.json({ likes: r.likes.length });
-  }),
-);
-
-// 릴스 삭제: 올린 본인 또는 운영자만 가능
+// 기존 릴스의 소유자나 운영자가 보존된 콘텐츠를 삭제할 수 있다.
 app.delete("/api/reels/:rid", (q, s) =>
   auth(q, s, async () => {
     const i = db.reels.findIndex((x) => x.id === q.params.rid);

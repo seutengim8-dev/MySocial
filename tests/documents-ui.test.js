@@ -10,7 +10,7 @@ const script = fs.readFileSync(path.join(__dirname, "..", "public", "documents.j
 function setup(response) {
   const ids = [
     "documentsView", "documentForm", "documentStatus", "documentDownload", "railDocuments",
-    "sidePanel", "chatPanel", "reelsView", "railChat", "railReels", "documentFormat",
+    "sidePanel", "chatPanel", "railChat", "documentFormat",
     "documentTitle", "documentHeading", "documentText", "documentSummarize", "documentSummary",
     "documentUseSummary",
   ];
@@ -43,10 +43,9 @@ function setup(response) {
   return result;
 }
 
-test("manual document view keeps reels available and exports entered content", async () => {
+test("manual document view exports entered content and switches back to chat", async () => {
   const state = setup({ ok: true, blob: async () => ({}) });
   state.elements.railDocuments.listeners.click();
-  assert.equal(state.elements.reelsView.classList.contains("hidden"), true);
   assert.equal(state.elements.documentsView.classList.contains("hidden"), false);
   await state.elements.documentForm.listeners.submit({ preventDefault() {} });
   assert.equal(state.request.url, "/api/documents/export");
@@ -57,7 +56,7 @@ test("manual document view keeps reels available and exports entered content", a
   assert.equal(state.download, "mysocial-document.pptx");
   assert.equal(state.revoked, "blob:test");
   assert.equal(state.elements.documentDownload.disabled, false);
-  state.elements.railReels.listeners.click();
+  state.elements.railChat.listeners.click();
   assert.equal(state.elements.documentsView.classList.contains("hidden"), true);
 });
 

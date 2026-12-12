@@ -9,12 +9,9 @@
   element("railDocuments").addEventListener("click", () => {
     element("sidePanel").classList.add("hidden");
     element("chatPanel").classList.add("hidden");
-    element("reelsView").classList.add("hidden");
     view.classList.remove("hidden");
   });
-  for (const id of ["railChat", "railReels"]) {
-    element(id).addEventListener("click", () => view.classList.add("hidden"));
-  }
+  element("railChat").addEventListener("click", () => view.classList.add("hidden"));
 
   if (!globalThis.MySocialDocumentSummary) {
     element("documentSummarize").disabled = true;
