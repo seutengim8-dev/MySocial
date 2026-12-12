@@ -26,4 +26,11 @@
   load("/native-screen-capture-bridge.js", loadScreenAudio, loadScreenAudio);
   load("/app-download.js");
   load("/app-update.js");
+  function loadDocuments() {
+    load("/documents.js", function () { console.error("자료 만들기 스크립트를 불러오지 못했어."); });
+  }
+  load("/document-summary.js", function () {
+    console.error("요약 스크립트를 불러오지 못했어.");
+    loadDocuments();
+  }, loadDocuments);
 })();

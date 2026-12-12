@@ -44,6 +44,10 @@ push/PR마다 `.github/workflows/ci.yml`이 같은 검사를 돌려.
 - `android/`, `ios/` — Capacitor 앱 프로젝트
 - `tests/` — Node 내장 테스트
 
+자료 만들기 화면에서는 직접 입력한 제목과 내용을 PPTX, DOCX 또는 XLSX로 내려받을 수 있어.
+간단 요약은 기기에서 입력한 문장을 추려 주며, 파일 생성 요청 시 내용이 MySocial 서버로
+전송돼. AI 자동 작성은 아직 지원하지 않아. 기존 릴스와 데이터는 유지돼.
+
 ## 보안/운영 메모
 
 - Cloudinary 자산은 `authenticated`로 업로드하고 응답 시 서명 URL로 바꿔 내보내.

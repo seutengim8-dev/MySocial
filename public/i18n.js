@@ -15,6 +15,36 @@
 
   // Korean source -> [en, zh, ja]
   var D = {
+    "자료 만들기": ["Create materials", "制作资料", "資料を作成"],
+    "간단 요약은 입력한 문장을 추려 줘. AI 자동 작성은 아직 준비 중이야.": [
+      "Simple summarization selects sentences from your input. AI writing is not available yet.",
+      "简单摘要会从输入中选取句子。AI 自动撰写功能尚未推出。",
+      "簡単な要約は入力した文章から文を選びます。AI自動作成は準備中です。",
+    ],
+    "간단 요약은 이 기기에서 처리돼. 파일을 만들 때 작성 내용이 MySocial 서버로 전송돼.": [
+      "Simple summarization runs on this device. Your content is sent to the MySocial server to create the file.",
+      "简单摘要在本设备上处理。创建文件时，内容会发送到 MySocial 服务器。",
+      "簡単な要約はこの端末で処理されます。ファイル作成時に内容がMySocialサーバーに送信されます。",
+    ],
+    "간단 요약": ["Simple summary", "简单摘要", "簡単な要約"],
+    "요약 결과": ["Summary", "摘要结果", "要約結果"],
+    "요약 결과 적용": ["Use summary", "使用摘要", "要約を使用"],
+    "요약할 내용을 입력해 줘.": ["Enter content to summarize.", "请输入要摘要的内容。", "要約する内容を入力してください。"],
+    "간단 요약을 불러오지 못했어.": ["Could not load simple summarization.", "无法加载简单摘要。", "簡単な要約を読み込めませんでした。"],
+    "자료 제목": ["Title", "资料标题", "資料のタイトル"],
+    "항목 제목": ["Section heading", "章节标题", "項目の見出し"],
+    "자료 내용": ["Content", "资料内容", "資料の内容"],
+    "줄마다 한 문단으로 만들어져.": ["Each line becomes a paragraph.", "每行会成为一个段落。", "各行が1つの段落になります。"],
+    "파일 형식": ["File format", "文件格式", "ファイル形式"],
+    "파일 만들기": ["Create file", "创建文件", "ファイルを作成"],
+    "내용은 30문단 이하로, 한 문단은 4,000자 이하로 적어 줘.": [
+      "Use at most 30 paragraphs, each no longer than 4,000 characters.",
+      "最多输入30个段落，每段不超过4,000个字符。",
+      "30段落以内、各段落は4,000文字以内で入力してください。",
+    ],
+    "파일을 만드는 중이야...": ["Creating file...", "正在创建文件...", "ファイルを作成中..."],
+    "파일 다운로드를 시작했어.": ["Your download has started.", "已开始下载文件。", "ファイルのダウンロードを開始しました。"],
+    "파일을 만들지 못했어.": ["Could not create the file.", "无法创建文件。", "ファイルを作成できませんでした。"],
     "(필수)": ["(required)", "（必填）", "（必須）"],
     "(필수) 생년월일 — 만 14세 이상만 가입할 수 있어": [
       "(required) Date of birth — you must be 14 or older to sign up",

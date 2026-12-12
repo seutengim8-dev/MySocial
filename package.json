@@ -22,7 +22,10 @@
     "helmet": "^8.0.0",
     "multer": "^2.0.2",
     "connect-pg-simple": "^10.0.0",
+    "docx": "^9.16.2",
+    "exceljs": "^4.4.0",
     "pg": "^8.16.3",
+    "pptxgenjs": "^4.0.1",
     "cloudinary": "^2.7.0",
     "express-rate-limit": "^7.5.1",
     "web-push": "^3.6.7",
@@ -34,6 +37,7 @@
     "@capacitor/ios": "^6.2.1",
     "@capacitor/push-notifications": "^6.0.2",
     "@capacitor/cli": "^6.2.1",
+    "jszip": "^3.10.1",
     "typescript": "^5.9.3"
   }
 }

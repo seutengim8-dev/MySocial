@@ -1,4 +1,4 @@
-const CACHE_NAME = "mysocial-pwa-v11";
+const CACHE_NAME = "mysocial-pwa-v12";
 const CORE_ASSETS = [
   "/",
   "/app",
@@ -8,6 +8,8 @@ const CORE_ASSETS = [
   "/download",
   "/index.html",
   "/app.js",
+  "/documents.js",
+  "/document-summary.js",
   "/i18n.js",
   "/nearby.js",
   "/pow.js",

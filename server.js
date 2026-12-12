@@ -16,6 +16,7 @@ const { createPow } = require("./lib/pow");
 const { createOtpAttempts } = require("./lib/otp-attempts");
 const { createApnsProvider } = require("./lib/apns");
 const { parseCloudinaryUrl, publicIdFromAnyUrl, createMediaSigner } = require("./lib/media-url");
+const { documentExportHandler } = require("./lib/document-export-http");
 // 푸시 정리/감사 로그 같은 백그라운드 작업이 실패해도 서버 전체가 죽지 않게 한다.
 process.on("unhandledRejection", (e) => console.error("처리되지 않은 Promise 거부:", (e && e.stack) || e));
 // 상태가 망가진 채로 계속 도는 것보다 재시작이 낫다. Render가 새 프로세스를 띄운다.
@@ -1799,6 +1800,18 @@ app.post("/api/upload", uploadIpLimiter, uploadLimiter, (q, s, n) =>
     }),
   ),
 );
+const documentExportLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 10,
+  keyGenerator: (q) => (q.session && q.session.uid) || q.ip,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "자료 생성 요청이 너무 많아. 잠시 후 다시 시도해 줘." },
+});
+app.post("/api/documents/export", documentExportLimiter, (q, s) =>
+  auth(q, s, () => documentExportHandler(q, s)),
+);
+
 app.get("/api/reels", (q, s) =>
   auth(q, s, async () =>
     s.json({
