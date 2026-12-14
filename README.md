@@ -1,57 +1,43 @@
-# MySocial
+# MySocial — SNS 동시통역 어시스턴트
 
-Express + PostgreSQL 기반 SNS. 서버 진입점은 `server.js` 하나야.
+SNS 앱이 아니라, **모든 SNS를 더 잘 쓰도록 도와주는 앱**이야.
 
-## 요구 사항
+- **실시간 동시통역**: 카카오톡·라인·디스코드 등에서 받은 메시지를 자동으로 번역해 플로팅 창으로 보여주고, 음성 통화(스피커폰) 중에는 상대 음성을 인식해 번역해 준다. (Android 온디바이스 ML Kit 번역, 모델 다운로드 후 오프라인 동작)
+- **보내기 전 톤 경고**: 상대에게 까칠하게 들릴 수 있는 문장을 미리 감지하고 순화 표현을 제안한다.
+- **관계 온도계**: 대화의 말투·빈도·관심 표현·답장 흐름을 분석해 관계 온도를 예측한다.
+- **공유 연동**: 다른 앱에서 문장을 공유하면 톤 검사 화면이 바로 열린다.
 
-- Node.js 24.12 이상 (`package.json` engines, `.node-version`으로 고정)
-- PostgreSQL (로컬 개발은 없으면 `data/` JSON으로 동작)
-- 선택: Cloudinary(미디어), Resend/Brevo(이메일 OTP), Firebase(FCM), APNs(iOS)
+모든 분석은 기기에서만 처리되고, 서버에는 어떤 대화 내용도 저장되지 않는다.
+
+## 구조
+
+- `server.js` — 의존성 없는 Node 정적 서버. 웹은 다운로드 껍데기(`public/`)만 제공하고 `/api/health`, `/api/app-version`을 응답한다.
+- `app/` — Capacitor 앱 UI + 핵심 엔진(`app/core/*.js`: 언어 감지, 톤 분석, 관계 온도계). 브라우저에서는 `http://localhost:3000/app/`로 미리 볼 수 있다.
+- `android/` — Capacitor Android 프로젝트. 접근성 서비스(채팅 감지·번역), 플로팅 오버레이, 음성 통역 서비스, ML Kit 번역 플러그인 포함.
+- `public/` — 랜딩/다운로드 페이지와 `downloads/mysocial.apk`, 버전 메타.
+- `tests/` — Node 내장 테스트.
 
 ## 실행
 
 ```bash
 npm ci
-cp .env.example .env   # 필요한 값 채우기
-npm start
-```
-
-- `NODE_ENV=production`이면 `SESSION_SECRET`과 `DATABASE_URL`이 필수야. (`scripts/preflight.js`)
-- 개발 기본 주소: `http://localhost:3000`
-
-## 테스트
-
-```bash
-npm test          # node --test tests
+npm start        # http://localhost:3000
+npm test
 npm run check:syntax
 ```
 
-push/PR마다 `.github/workflows/ci.yml`이 같은 검사를 돌려.
+## Android APK 빌드
+
+```bash
+cd android
+JAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-17..." ANDROID_HOME="C:/Users/YSH/AppData/Local/Android/Sdk" \
+  ./gradlew --no-daemon assembleRelease \
+  -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease
+```
+
+서명: `zipalign -p -f 4` → `apksigner sign`(릴리스 키스토어) → `public/downloads/mysocial.apk` 교체 → `node scripts/apk-version.js <versionCode> <versionName> "<메모>"`.
 
 ## 배포
 
-- Render Free 한 대, `render.yaml` 기준 자동 배포 (`main`)
-- 빌드: `npm ci --omit=dev` (Capacitor 등 개발 도구는 설치하지 않음)
+- Render Free 한 대, `main` 푸시 시 자동 배포 (`render.yaml`).
 - 상태 확인: `GET /api/health`
-- 15분 유휴 종료를 막는 `.github/workflows/keepalive.yml` (5분마다 `/api/health`)
-
-## 구조
-
-- `server.js` — Express 서버 전체 (라우트, 세션, 푸시, 업로드)
-- `db.js` — PostgreSQL 컬렉션(`ms_*`) 로드/저장, 쓰기 잠금 보조
-- `lib/` — 메일러, 푸시(APNs), OTP 시도 저장소, 미디어 서명, PoW 등
-- `public/` — 웹 클라이언트 (서버가 이 폴더만 정적 제공)
-- `android/`, `ios/` — Capacitor 앱 프로젝트
-- `tests/` — Node 내장 테스트
-
-자료 만들기 화면에서는 직접 입력한 제목과 내용을 PPTX, DOCX 또는 XLSX로 내려받을 수 있어.
-간단 요약은 기기에서 입력한 문장을 추려 주며, 파일 생성 요청 시 내용이 MySocial 서버로
-전송돼. AI 자동 작성은 아직 지원하지 않아. 릴스 기능은 종료했지만 기존 데이터는 보존돼.
-
-## 보안/운영 메모
-
-- Cloudinary 자산은 `authenticated`로 업로드하고 응답 시 서명 URL로 바꿔 내보내.
-- 로그인 OTP 입력 횟수는 세션이 아니라 `mysocial_otp_attempts` 테이블에서 원자적으로 세.
-- 비밀번호는 글자 수가 아니라 UTF-8 72바이트(bcrypt 한계)로 제한해.
-- iOS 푸시는 `apn` 패키지 없이 Node 내장 `http2`/`crypto`로 APNs에 직접 보내.
-- 비밀값은 `.env`/Render 환경변수에만 두고 커밋하지 마.

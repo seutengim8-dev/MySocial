@@ -1,0 +1,8 @@
+{
+  "appId": "com.seutengim8.mysocial",
+  "appName": "MySocial",
+  "webDir": "app",
+  "server": {
+    "androidScheme": "https"
+  }
+}

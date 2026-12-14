@@ -1,32 +1,144 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10172a"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="manifest" href="/manifest.webmanifest"><title>MySocial — Connect simply</title><style>
-:root{--bg:#0b1020;--panel:#111a2e;--panel2:#17223a;--line:#25334f;--text:#edf3ff;--muted:#93a4c2;--blue:#6d8cff;--cyan:#54d6d0}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 10% 0%,#182747 0,transparent 32%),var(--bg);color:var(--text);font:15px/1.45 Inter,system-ui,sans-serif}button,input{font:inherit}button{cursor:pointer;border:0;border-radius:12px;padding:10px 14px;background:linear-gradient(120deg,var(--blue),#8b72f4);color:white;font-weight:700}button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--text)}input{width:100%;background:#0d1629;border:1px solid var(--line);color:var(--text);border-radius:12px;padding:12px}.shell{width:100%;margin:auto;padding:24px;min-height:100vh}.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}.brand{display:flex;align-items:center;gap:12px;font-size:22px;font-weight:850}.logo{width:40px;height:40px;border-radius:14px;background:linear-gradient(135deg,var(--blue),var(--cyan));display:grid;place-items:center;color:#081225;font-weight:950}.sub{color:var(--muted);font-size:13px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px}.auth{max-width:440px;margin:7vh auto;padding:24px}.stack{display:grid;gap:11px}.row,.actions{display:flex;align-items:center;gap:9px}.hidden{display:none!important}.layout{display:grid;grid-template-columns:64px 320px minmax(0,1fr);gap:14px;min-height:690px}.rail{display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px 0}.rail button{width:46px;height:46px;padding:0;border-radius:50%;font-size:19px;background:var(--panel2);border:1px solid var(--line)}.side{padding:16px;overflow:auto}.side h3{font-size:15px}.section-title{margin:18px 0 7px;color:var(--muted);font-size:12px;font-weight:700}.userrow{display:flex;align-items:center;gap:10px;padding:10px;border-radius:13px;cursor:pointer}.userrow:hover,.userrow.active{background:#202e4c}.avatar{width:39px;height:39px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#5277d9,#42b9b3);font-weight:800;flex:none}.meta{min-width:0;flex:1}.preview{display:block;color:var(--muted);font-size:12px}.chat{display:flex;flex-direction:column;min-height:690px;overflow:hidden}.chathead{display:flex;align-items:center;justify-content:space-between;padding:16px;border-bottom:1px solid var(--line)}.messages{padding:22px;flex:1;overflow:auto;display:flex;flex-direction:column;gap:11px;max-height:530px}.bubble{max-width:min(72%,520px);padding:11px 14px;border-radius:17px;background:#1c2a46;align-self:flex-start;overflow-wrap:anywhere}.bubble.mine{align-self:flex-end;background:linear-gradient(135deg,#536fe0,#735bd0)}.bubble time{display:block;font-size:10px;opacity:.7;margin-top:5px;text-align:right}.composer{padding:16px;border-top:1px solid var(--line);display:flex;gap:10px}.composer input{flex:1}.empty{margin:auto;text-align:center;color:var(--muted);padding:24px}.mini{padding:5px 9px;font-size:12px}.modal{position:fixed;inset:0;background:#050914bf;display:grid;place-items:center;z-index:50;padding:16px}.modal-card{width:min(440px,100%);padding:22px;max-height:92vh;overflow:auto}.reels{grid-column:2/-1;padding:16px}.reelfeed{height:600px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}.reel{background:#080d18;border-radius:16px;overflow:hidden}.reel video{width:100%;max-height:440px}.toast{position:fixed;right:16px;top:16px;z-index:60;background:var(--panel2);border:1px solid var(--line);padding:12px;border-radius:12px}a{color:var(--cyan)}.backbtn{display:none}.legal-links{margin-top:14px;text-align:center}.report-row{padding:12px 0;border-bottom:1px solid var(--line)}.report-row p{margin:4px 0;overflow-wrap:anywhere}.report-row .actions{flex-wrap:wrap;margin-top:6px}.badge{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);font-size:11px}.reel p{margin:8px 10px}.reel .actions{padding:0 10px 10px}@media(max-width:850px){.shell{padding:10px}.top{margin-bottom:10px}.layout{grid-template-columns:1fr;min-height:0;gap:10px}.rail{flex-direction:row;overflow:auto;padding:8px}.side{max-height:none}.layout.chat-open #sidePanel{display:none}.layout:not(.chat-open) #chatPanel{display:none}.chat{min-height:360px;height:calc(100dvh - 190px)}.messages{max-height:none;padding:14px}.reels{grid-column:auto}.reelfeed{height:auto;max-height:70vh}.backbtn{display:inline-block}input{font-size:16px}.bubble{max-width:85%}.chathead{gap:8px}}
-</style>
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1020">
+<title>MySocial — 모든 SNS 위에서 통하는 동시통역 어시스턴트</title>
+<meta name="description" content="카카오톡·라인·디스코드 등 모든 SNS에서 실시간 동시통역, 보내기 전 톤 경고, 관계 온도계를 지원하는 Android 앱.">
 <style>
-.image-preview-frame{display:block;width:min(220px,70vw);height:150px;margin-top:6px;border-radius:12px;overflow:hidden;background:#0d1629;border:1px solid #25334f}.image-preview-frame img{width:100%;height:100%;object-fit:cover;opacity:.72}.image-preview-frame img.is-loaded{opacity:1}.image-preview-frame.preview-failed{height:auto;padding:10px}.image-preview-modal{z-index:70}.image-preview-modal .panel{width:min(92vw,900px);max-height:92vh;padding:10px}.image-preview-modal img{display:block;width:100%;max-height:76vh;object-fit:contain;border-radius:10px}.image-preview-modal .row{justify-content:space-between;padding:4px 4px 8px}
-.document-form{max-width:900px;margin:0 auto;padding:16px}#documentsView .chathead{width:100%;max-width:900px;margin:0 auto}.document-form textarea,.document-form select{width:100%;font:inherit;background:#0d1629;border:1px solid var(--line);color:var(--text);border-radius:12px;padding:12px}.document-form textarea{resize:vertical;min-height:180px}.document-form label{font-weight:700}
+:root{--bg:#0b1020;--panel:#121c33;--line:#26344f;--text:#edf3ff;--muted:#93a4c2;--blue:#6d8cff;--cyan:#54d6d0}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 12% -6%,#1b2d57 0,transparent 40%),radial-gradient(circle at 90% 10%,#14323b 0,transparent 34%),var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif}
+a{color:var(--cyan)}
+.wrap{max-width:980px;margin:0 auto;padding:22px 20px 60px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:6px 0 30px}
+.brand{display:flex;align-items:center;gap:11px;font-weight:900;font-size:21px}
+.logo{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,var(--blue),var(--cyan));color:#081225;font-weight:950}
+header nav{display:flex;gap:16px;font-size:14px}
+header nav a{color:var(--muted);text-decoration:none}
+.hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:34px;align-items:center;padding:26px 0 44px}
+.tag{display:inline-block;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:800;color:#a5f3fc;background:rgba(84,214,208,.12);border:1px solid rgba(84,214,208,.35)}
+h1{margin:16px 0 14px;font-size:clamp(30px,5vw,48px);line-height:1.18;letter-spacing:-.03em}
+h1 em{font-style:normal;background:linear-gradient(120deg,#8fa6ff,#54d6d0);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{margin:0 0 24px;color:var(--muted);font-size:17px;max-width:560px}
+.cta{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+.download{display:inline-flex;align-items:center;gap:10px;padding:15px 26px;border-radius:16px;text-decoration:none;color:#fff;font-weight:850;font-size:17px;background:linear-gradient(120deg,var(--blue),#8b72f4);box-shadow:0 12px 34px rgba(109,140,255,.35)}
+.download:hover{filter:brightness(1.08)}
+.meta{color:var(--muted);font-size:12px;line-height:1.55}
+.note{margin-top:14px;color:var(--muted);font-size:13px}
+.phone{background:linear-gradient(160deg,#16223f,#0d1529);border:1px solid var(--line);border-radius:30px;padding:18px;box-shadow:0 30px 70px rgba(0,0,0,.45)}
+.chat{display:flex;flex-direction:column;gap:10px}
+.bubble{max-width:88%;padding:10px 13px;border-radius:15px;font-size:14px;line-height:1.45}
+.bubble.them{background:#1c2a46;align-self:flex-start;border-bottom-left-radius:5px}
+.bubble.me{background:linear-gradient(135deg,#536fe0,#735bd0);align-self:flex-end;border-bottom-right-radius:5px}
+.bubble .tr{margin-top:6px;padding-top:6px;border-top:1px dashed rgba(255,255,255,.18);color:#a5f3fc;font-size:12px}
+.overlay-demo{display:flex;gap:10px;align-items:center;margin-top:14px;padding:11px 12px;border-radius:14px;background:rgba(11,16,32,.85);border:1px solid rgba(109,140,255,.4)}
+.overlay-demo .dot{width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--blue),var(--cyan));display:grid;place-items:center;color:#081225;font-weight:900;flex:none}
+.overlay-demo b{font-size:13px;display:block}
+.overlay-demo span{font-size:12px;color:var(--muted)}
+h2{font-size:clamp(22px,3vw,30px);letter-spacing:-.02em;margin:0 0 8px}
+.section{padding:34px 0}
+.section > p{color:var(--muted);margin:0 0 22px;max-width:640px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:20px}
+.card .ico{font-size:26px}
+.card h3{margin:12px 0 8px;font-size:17px}
+.card p{margin:0;color:var(--muted);font-size:14px}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;counter-reset:step}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
+.step b{display:flex;align-items:center;gap:9px;font-size:15px}
+.step b::before{counter-increment:step;content:counter(step);width:24px;height:24px;border-radius:50%;background:rgba(109,140,255,.18);border:1px solid rgba(109,140,255,.45);color:#c7d2ff;display:grid;place-items:center;font-size:12px;flex:none}
+.step p{margin:9px 0 0;color:var(--muted);font-size:13px}
+.privacy{margin-top:28px;padding:18px 20px;border-radius:18px;background:rgba(84,214,208,.07);border:1px solid rgba(84,214,208,.28);font-size:14px;color:#c9f5f2}
+footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding-top:30px;color:var(--muted);font-size:13px}
+footer a{color:var(--muted);margin-right:14px}
+@media(max-width:820px){.hero{grid-template-columns:1fr;gap:24px}.cards,.steps{grid-template-columns:1fr}header nav{display:none}}
 </style>
-<style>
-/* 데스크톱: 창 전체는 고정하고 목록/대화 영역만 각자 스크롤한다. */
-@media(min-width:851px){
-.shell{height:100dvh;min-height:0;display:flex;flex-direction:column}
-.top{flex:none}
-#appView{flex:1;min-height:0;grid-template-rows:minmax(0,1fr);grid-auto-rows:minmax(0,1fr)}
-#sidePanel{min-height:0;overflow:auto;overscroll-behavior:contain}
-#documentsView{min-height:0;overflow:auto;overscroll-behavior:contain}
-#chatPanel{min-height:0}
-.messages{max-height:none;min-height:0}
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><span class="logo">M</span>MySocial</div>
+    <nav aria-label="바로가기">
+      <a href="#features">기능</a>
+      <a href="#install">설치 방법</a>
+      <a href="/privacy.html">개인정보</a>
+    </nav>
+  </header>
 
-}
-</style></head><body><main class="shell">
-<header class="top"><div class="brand"><div class="logo">M</div><div>MySocial<div class="sub">친구와 가볍게, 대화는 실시간으로</div></div></div><div class="actions"><button id="alarmBtn" class="ghost">⏰ 알람</button><button id="notifyBtn" class="ghost">🔔</button><span id="topName" class="sub"></span></div></header>
-<section id="authView" class="panel auth"><h1>MySocial에 오신 걸 환영해 👋</h1><p class="sub">친구와 안전하게 대화하는 공간이야. 가입 후 친구를 맺으면 메시지와 통화를 할 수 있어.</p><div class="stack"><input id="email" type="email" placeholder="이메일" autocomplete="email"><input id="password" type="password" placeholder="비밀번호 (8자 이상)" autocomplete="current-password"><div id="signupExtra" class="stack hidden"><input id="displayName" placeholder="표시 이름"><label class="sub" for="birthDate">(필수) 생년월일 — 만 14세 이상만 가입할 수 있어</label><input id="birthDate" type="date"><label class="row sub"><input id="agreeTerms" type="checkbox" style="width:auto"> <span>(필수) <a href="/terms" target="_blank" rel="noopener">이용약관</a>과 <a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a>에 동의해</span></label><div id="turnstileBox" class="hidden"></div></div><div class="row"><button id="signIn">로그인</button><button id="signUp" class="ghost">회원가입</button></div><div id="otpBox" class="stack hidden"><input id="otpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="이메일로 받은 인증번호 6자리"><div class="row"><button id="otpVerify">인증 확인</button><button id="otpResend" class="ghost">다시 보내기</button></div></div><div id="authMsg" class="sub"></div><div class="sub legal-links"><a href="/terms" target="_blank" rel="noopener">이용약관</a> · <a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a></div></div></section>
-<section id="appView" class="layout hidden"><nav class="panel rail"><button id="railChat">💬</button><button id="railDocuments" title="자료 만들기" aria-label="자료 만들기">📄</button><button id="railFriends">👥</button><button id="railProfile">✨</button><button id="railNotify">🔔</button></nav>
-<aside class="panel side" id="sidePanel"><div class="userrow"><div class="avatar">🙂</div><div class="meta"><strong id="meName">내 프로필</strong><small class="preview">프로필</small></div><button id="editProfile" class="ghost mini">꾸미기</button></div><div class="section-title">최근 대화</div><div id="conversationList" class="sub">대화가 아직 없어.</div><div class="section-title">친구 요청 <button id="friendRequestsBtn" class="ghost mini">확인</button></div><div id="friendRequests" class="sub">요청 없음</div><div class="section-title">친구</div><div id="friendsList"></div><div class="section-title">사용자</div><input id="userSearch" placeholder="사용자 검색"><div id="userList"></div><div id="operatorSection" class="hidden"><div class="section-title">운영자</div><div id="operatorList"></div></div><div class="section-title">그룹 채팅 <button id="newGroupBtn" class="ghost mini">＋</button></div><div id="groupInvites"></div><div id="groupList"></div><div class="section-title">나와의 채팅</div><div id="selfChatEntry" class="userrow">📝 나와의 채팅</div><button id="adminBtn" class="ghost hidden" style="width:100%;margin-top:20px">🛡️ 신고 관리</button><button id="logoutBtn" class="ghost" style="width:100%;margin-top:12px">로그아웃</button><div class="sub legal-links"><a href="/terms" target="_blank" rel="noopener">이용약관</a> · <a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a></div></aside>
-<section id="chatPanel" class="panel chat"><div class="chathead"><div class="row"><button id="backBtn" class="ghost mini backbtn" type="button">←</button><div><strong id="chatTitle">대화를 선택해 줘</strong><div id="chatSub" class="sub">대화 상대를 선택해</div></div></div><div class="actions"><button id="callBtn" class="ghost mini hidden">📞 음성 통화</button><button id="friendBtn" class="ghost mini hidden">+ 친구</button><button id="unfriendBtn" class="ghost mini hidden">친구 끊기</button><button id="blockBtn" class="ghost mini hidden">차단</button><button id="reportBtn" class="ghost mini hidden">신고</button></div></div><div id="messages" class="messages"><div class="empty">대화 상대를 선택하면 대화를 시작할 수 있어.</div></div><form id="composer" class="composer"><input id="messageInput" placeholder="메시지를 입력하세요..." disabled><button id="attachBtn" type="button" class="ghost" disabled>＋</button><input id="fileInput" type="file" accept="image/*" class="hidden"><button id="sendBtn" disabled>전송</button></form></section>
+  <main>
+    <section class="hero">
+      <div>
+        <span class="tag">SNS를 위한 SNS 어시스턴트</span>
+        <h1>어떤 SNS에서도,<br><em>통하고 · 안전하고 · 따뜻하게</em></h1>
+        <p class="lead">카카오톡, 라인, 디스코드… 앱을 옮겨 다니지 않아도 돼요. 받은 메시지는 실시간으로 번역하고, 보내기 전에는 톤을 점검하고, 관계 온도까지 알려주는 Android 앱이에요.</p>
+        <div class="cta">
+          <a class="download" href="/downloads/mysocial.apk" download>⬇ Android APK 다운로드</a>
+          <div class="meta" id="apkMeta">최신 버전 확인 중…</div>
+        </div>
+        <p class="note">iOS 버전은 준비 중이에요. 웹은 앱 다운로드만 제공하고, 모든 기능은 설치한 앱에서 동작해요.</p>
+      </div>
 
-<section id="documentsView" class="panel reels hidden"><div class="chathead"><h2>자료 만들기</h2></div><form id="documentForm" class="document-form stack"><p class="sub">간단 요약은 입력한 문장을 추려 줘. AI 자동 작성은 아직 준비 중이야.</p><p class="sub">간단 요약은 이 기기에서 처리돼. 파일을 만들 때 작성 내용이 MySocial 서버로 전송돼.</p><label for="documentTitle">자료 제목</label><input id="documentTitle" maxlength="200" required><label for="documentHeading">항목 제목</label><input id="documentHeading" maxlength="200" required><label for="documentText">자료 내용</label><textarea id="documentText" maxlength="30000" required></textarea><p class="sub">줄마다 한 문단으로 만들어져.</p><button id="documentSummarize" type="button" class="ghost">간단 요약</button><label for="documentSummary">요약 결과</label><textarea id="documentSummary" readonly></textarea><button id="documentUseSummary" type="button" class="ghost" disabled>요약 결과 적용</button><label for="documentFormat">파일 형식</label><select id="documentFormat"><option value="pptx">PowerPoint (.pptx)</option><option value="docx">Word (.docx)</option><option value="xlsx">Excel (.xlsx)</option></select><button id="documentDownload" type="submit">파일 만들기</button><p id="documentStatus" class="sub" role="status" aria-live="polite"></p></form></section></section>
-<div id="profileModal" class="modal hidden"><div class="panel modal-card stack"><h2>프로필 꾸미기 ✨</h2><input id="pfName" placeholder="표시 이름"><input id="pfBio" placeholder="한 줄 소개"><input id="pfEmoji" placeholder="아바타 이모지"><div class="row"><button id="pfSave">저장</button><button id="pfCancel" class="ghost">취소</button></div><div id="pfMsg" class="sub"></div><div class="section-title">차단한 사용자</div><div id="blockList" class="stack"></div><div class="section-title">회원 탈퇴</div><p class="sub">탈퇴하면 계정과 메시지, 릴스 등 모든 데이터가 삭제되고 복구할 수 없어.</p><input id="delPw" type="password" placeholder="비밀번호 확인" autocomplete="current-password"><button id="deleteAccountBtn" class="ghost">회원 탈퇴</button></div></div>
-<div id="groupModal" class="modal hidden"><div class="panel modal-card stack"><h2>새 그룹 만들기 👥</h2><p class="sub">선택한 친구에게 초대가 가고, 수락한 친구만 참여해.</p><input id="gmName" placeholder="그룹 이름"><div id="gmList"></div><div class="row"><button id="gmOk">만들기</button><button id="gmCancel" class="ghost">취소</button></div><div id="gmMsg" class="sub"></div></div></div>
-<div id="callModal" class="modal hidden"><div class="panel modal-card stack"><h2 id="callTitle">통화 연결 중</h2><p id="callStatus" class="sub">상대방 응답을 기다리는 중...</p><audio id="remoteAudio" autoplay playsinline></audio><button id="audioEnableBtn" class="ghost hidden">🔊 오디오 재생</button><div class="row"><button id="muteBtn" class="ghost">마이크 음소거</button><button id="hangupBtn">통화 종료</button></div></div></div><div id="alarmModal" class="modal hidden"><div class="panel modal-card stack"><h2>⏰ MySocial 알람</h2><label class="sub">알람 시간</label><input id="alarmTime" type="time"><input id="alarmLabel" placeholder="알람 이름 (예: 기상)"><label class="row sub"><input id="alarmRepeat" type="checkbox" style="width:auto"> 매일 반복</label><div class="row"><button id="alarmSave">알람 추가</button><button id="alarmClose" class="ghost">닫기</button></div><div id="alarmList" class="stack"></div><p class="sub">알람은 계정에 저장돼. 각 기기에서 🔔 버튼을 눌러 푸시 알림을 허용해야 해. iPhone/iPad는 홈 화면에 추가한 웹 앱에서 푸시를 지원해.</p></div></div><div id="alarmRinging" class="modal hidden"><div class="panel modal-card stack"><h2>⏰ 알람!</h2><p id="alarmRingLabel"></p><button id="alarmStop">끄기</button></div></div><div id="adminModal" class="modal hidden"><div class="panel modal-card stack" style="width:min(640px,100%)"><h2>🛡️ 신고 관리</h2><p class="sub">1:1 대화 내용은 여기에 표시되지 않아.</p><div id="adminReports"></div><button id="adminClose" class="ghost">닫기</button></div></div>
-<div id="imagePreviewModal" class="modal image-preview-modal hidden"><div class="panel"><div class="row"><strong id="imagePreviewName">사진 미리보기</strong><button id="imagePreviewClose" class="ghost mini" type="button">닫기</button></div><img id="imagePreviewImage" alt="사진 미리보기"></div></div>
-<div id="toasts"></div><script src="/app.js"></script></main></body></html>
+      <div class="phone" aria-hidden="true">
+        <div class="chat">
+          <div class="bubble them">
+            Hey! Are we still on for tonight?
+            <div class="tr">🌐 오늘 밤 약속 그대로야?</div>
+          </div>
+          <div class="bubble me">
+            Of course! See you at 8 😊
+          </div>
+          <div class="bubble them">
+            Awesome, can't wait!
+            <div class="tr">🌐 좋아, 기대돼!</div>
+          </div>
+        </div>
+        <div class="overlay-demo">
+          <span class="dot">M</span>
+          <div><b>실시간 번역 오버레이</b><span>어떤 SNS 위에서든 플로팅 창으로 번역을 보여줘요</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <h2>대화를 더 잘하게 만드는 세 가지</h2>
+      <p>MySocial은 SNS가 아니라, 당신이 쓰는 모든 SNS를 도와주는 도구예요.</p>
+      <div class="cards">
+        <article class="card">
+          <div class="ico">🌐</div>
+          <h3>실시간 동시통역</h3>
+          <p>카톡·라인·디스코드에서 받은 메시지를 자동 감지해 내 언어로 번역해 플로팅 창에 보여줘요. 통화 중에는 상대 목소리를 인식해 음성 통역까지 해 줘요.</p>
+        </article>
+        <article class="card">
+          <div class="ico">⚠️</div>
+          <h3>보내기 전 톤 경고</h3>
+          <p>“이 말 상대방한테 까칠하게 들릴 수 있음.” 보내기 전에 문장을 검사하고, 공격적이거나 비난하는 표현을 부드럽게 바꿔 제안해요.</p>
+        </article>
+        <article class="card">
+          <div class="ico">🌡️</div>
+          <h3>관계 온도계</h3>
+          <p>대화의 말투, 메시지 빈도, 질문·관심 표현, 답장 속도와 대화 균형을 분석해서 지금 관계의 온도를 예측해요.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" id="install">
+      <h2>설치하고 바로 쓰기</h2>
+      <div class="steps">
+        <div class="step"><b>APK 다운로드</b><p>위의 다운로드 버튼을 눌러 <code>mysocial.apk</code>를 받아요.</p></div>
+        <div class="step"><b>설치 허용</b><p>출처를 알 수 없는 앱 설치를 허용하고 APK를 설치해요.</p></div>
+        <div class="step"><b>권한 켜기</b><p>앱의 설정 탭에서 접근성 서비스와 오버레이 권한을 켜면 모든 SNS에서 동작해요.</p></div>
+      </div>
+      <div class="privacy">🔒 대화 내용은 기기 안에서만 처리되고 서버에 저장되지 않아요. 번역은 온디바이스 번역 엔진을 사용하며, 모델을 한 번 내려받으면 오프라인에서도 동작해요.</div>
+    </section>
+  </main>
+
+  <footer>
+    <div>© 2026 MySocial</div>
+    <div><a href="/privacy.html">개인정보 처리방침</a><a href="/terms.html">이용약관</a></div>
+  </footer>
+</div>
+<script src="/landing.js"></script>
+</body>
+</html>

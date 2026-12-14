@@ -2,12 +2,6 @@ name: Build signed Android APK
 
 on:
   workflow_dispatch:
-    inputs:
-      server_url:
-        description: HTTPS address of the MySocial server
-        required: true
-        type: string
-        default: https://themysocialkorea.com
 
 permissions:
   contents: read
@@ -62,21 +56,15 @@ jobs:
           echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/mysocial-release.jks"
           test -s "$RUNNER_TEMP/mysocial-release.jks"
 
-      - name: Validate server URL
-        env:
-          MYSOCIAL_SERVER_URL: ${{ inputs.server_url }}
-        run: |
-          node -e "const url = new URL(process.env.MYSOCIAL_SERVER_URL); if (url.protocol !== 'https:' || url.username || url.password) { throw new Error('Provide an HTTPS server URL without embedded credentials.'); }"
-
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Run tests
-        run: npm test
+      - name: Run syntax check and tests
+        run: |
+          npm run check:syntax
+          npm test
 
-      - name: Sync Capacitor Android project
-        env:
-          MYSOCIAL_SERVER_URL: ${{ inputs.server_url }}
+      - name: Sync Capacitor Android project (bundled web assets)
         run: npx cap sync android
 
       - name: Build signed release APK

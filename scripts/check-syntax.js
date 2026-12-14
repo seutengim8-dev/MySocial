@@ -1,23 +1,43 @@
-const { execFileSync } = require('node:child_process');
-const fs = require('node:fs');
-const path = require('node:path');
+"use strict";
 
-const root = path.join(__dirname, '..');
-const files = ['server.js', 'db.js'];
-for (const dir of ['lib', 'scripts', 'public']) {
-  for (const name of fs.readdirSync(path.join(root, dir))) {
-    if (name.endsWith('.js')) files.push(path.join(dir, name));
-  }
-}
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 
-let failed = false;
-for (const file of files) {
+const ROOT = path.join(__dirname, "..");
+const TARGETS = ["server.js", "scripts", "app", "public", "tests"];
+const SKIP_DIRS = new Set(["node_modules", "downloads", ".git", "android", "ios"]);
+
+function walk(entry, out) {
+  let stat;
   try {
-    execFileSync(process.execPath, ['--check', file], { cwd: root, stdio: 'pipe' });
-  } catch (err) {
-    failed = true;
-    console.error(`Syntax error in ${file}\n${err.stderr}`);
+    stat = fs.statSync(entry);
+  } catch {
+    return;
+  }
+  if (stat.isDirectory()) {
+    if (SKIP_DIRS.has(path.basename(entry))) return;
+    for (const name of fs.readdirSync(entry)) walk(path.join(entry, name), out);
+    return;
+  }
+  if (entry.endsWith(".js")) out.push(entry);
+}
+
+const files = [];
+for (const target of TARGETS) walk(path.join(ROOT, target), files);
+
+let failed = 0;
+for (const file of files) {
+  const result = spawnSync(process.execPath, ["--check", file], { stdio: "pipe" });
+  if (result.status !== 0) {
+    failed += 1;
+    console.error(`syntax error: ${path.relative(ROOT, file)}`);
+    console.error(result.stderr.toString());
   }
 }
-if (failed) process.exit(1);
-console.log(`Checked ${files.length} files`);
+
+if (failed) {
+  console.error(`${failed} file(s) failed syntax check`);
+  process.exit(1);
+}
+console.log(`syntax OK: ${files.length} file(s)`);

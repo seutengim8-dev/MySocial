@@ -2,9 +2,6 @@ node_modules/
 .env
 .env.local
 .env.*.local
-data/
-!data/.gitkeep
-public/uploads/
 *.log
 .DS_Store
 .vscode/
@@ -15,6 +12,11 @@ public/uploads/
 *.keystore
 keystore.properties
 android/keystore.properties
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
 coverage/
 .nyc_output/
 

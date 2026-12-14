@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>MySocial — SNS 동시통역 어시스턴트</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <span class="logo">M</span>
+      <div>
+        <strong>MySocial</strong>
+        <small>SNS 동시통역 · 톤 코치 · 관계 온도계</small>
+      </div>
+    </div>
+    <span id="envBadge" class="badge">웹 미리보기</span>
+  </header>
+
+  <main class="content">
+    <section class="tab active" id="tab-translate" data-tab="translate">
+      <div class="card">
+        <div class="row between">
+          <h2>SNS 자동 번역</h2>
+          <span id="accessBadge" class="badge">확인 중</span>
+        </div>
+        <p class="muted">카카오톡·라인·디스코드 등에서 받은 메시지를 감지해 내 언어로 번역하고 플로팅 창으로 보여줘요.</p>
+        <div class="row wrap">
+          <button class="btn primary" data-action="accessibility" type="button">접근성 서비스 켜기</button>
+          <button class="btn ghost" data-action="overlay" type="button">오버레이 권한</button>
+        </div>
+        <p class="hint" id="accessHint">Android 앱에서 사용할 수 있어요.</p>
+      </div>
+
+      <div class="card">
+        <h2>문장 통역</h2>
+        <div class="lang-row">
+          <label class="grow">
+            <span class="sr-only">원문 언어</span>
+            <select id="srcLang"></select>
+          </label>
+          <button class="btn ghost small" id="swapBtn" type="button" title="언어 방향 바꾸기" aria-label="언어 방향 바꾸기">⇄</button>
+          <label class="grow">
+            <span class="sr-only">번역 언어</span>
+            <select id="dstLang"></select>
+          </label>
+        </div>
+        <textarea id="translateInput" rows="3" maxlength="2000" placeholder="번역할 문장을 입력하세요"></textarea>
+        <button class="btn primary" id="translateBtn" type="button">번역하기</button>
+        <div id="translateResult" class="result hidden" aria-live="polite"></div>
+      </div>
+
+      <div class="card">
+        <div class="row between">
+          <h2>음성 통역</h2>
+          <span class="pill">통화 모드</span>
+        </div>
+        <p class="muted">디스코드·카톡 보이스 통화를 스피커폰으로 들으면서 시작하면, 상대 목소리를 인식해 내 언어로 번역하고 플로팅 창에 보여줘요.</p>
+        <button class="btn primary" id="voiceBtn" type="button" disabled>음성 통역 시작</button>
+        <p class="hint" id="voiceHint">Android 앱에서 마이크·오버레이 권한과 함께 동작해요.</p>
+      </div>
+
+      <div class="card">
+        <div class="row between">
+          <h2>최근 감지 대화</h2>
+          <button class="btn ghost small" id="refreshLogBtn" type="button">새로고침</button>
+        </div>
+        <div id="translationLog" class="list">
+          <p class="muted">아직 기록이 없어요.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab" id="tab-tone" data-tab="tone">
+      <div class="card">
+        <h2>보내기 전 톤 검사</h2>
+        <p class="muted">메시지를 붙여넣거나 다른 앱에서 공유하면, 상대에게 까칠하게 들릴 수 있는지 미리 알려줘요.</p>
+        <textarea id="toneInput" rows="4" maxlength="2000" placeholder="예: 너는 맨날 약속에 늦잖아. 도대체 왜 그래?"></textarea>
+        <div class="row wrap">
+          <button class="btn primary" id="toneCheckBtn" type="button">톤 검사</button>
+          <button class="btn ghost" id="toneClearBtn" type="button">지우기</button>
+        </div>
+      </div>
+      <div id="toneResult" class="card hidden" aria-live="polite"></div>
+    </section>
+
+    <section class="tab" id="tab-thermo" data-tab="thermo">
+      <div class="card">
+        <h2>관계 온도계</h2>
+        <p class="muted">대화 내용을 붙여넣으면 말투·빈도·관심 표현·답장 흐름을 분석해 관계 온도를 예측해요.</p>
+        <textarea id="thermoInput" rows="6" maxlength="8000" placeholder="나: 오늘 뭐 했어?&#10;상대: 그냥 집에 있었어 😊&#10;[21:05] 나: 보고 싶었어!"></textarea>
+        <div class="row wrap">
+          <button class="btn primary" id="thermoBtn" type="button">온도 측정</button>
+          <button class="btn ghost" id="thermoLogBtn" type="button">최근 감지 대화 불러오기</button>
+        </div>
+        <p class="hint">형식: <code>나: ...</code> / <code>상대: ...</code> · 시간을 넣으면 <code>[HH:MM]</code> 답장 속도까지 반영해요.</p>
+      </div>
+      <div id="thermoResult" class="card hidden" aria-live="polite"></div>
+    </section>
+
+    <section class="tab" id="tab-settings" data-tab="settings">
+      <div class="card">
+        <h2>권한 상태</h2>
+        <div class="perm-row">
+          <div><strong>접근성 서비스</strong><small>다른 SNS의 채팅 감지·자동 번역</small></div>
+          <span id="stAccess" class="badge">-</span>
+          <button class="btn ghost small" data-action="accessibility" type="button">열기</button>
+        </div>
+        <div class="perm-row">
+          <div><strong>오버레이</strong><small>다른 앱 위에 번역 창 표시</small></div>
+          <span id="stOverlay" class="badge">-</span>
+          <button class="btn ghost small" data-action="overlay" type="button">열기</button>
+        </div>
+        <div class="perm-row">
+          <div><strong>마이크</strong><small>음성 통역 인식</small></div>
+          <span id="stMic" class="badge">-</span>
+          <button class="btn ghost small" data-action="appSettings" type="button">설정</button>
+        </div>
+        <div class="perm-row">
+          <div><strong>알림</strong><small>플로팅 창·서비스 알림</small></div>
+          <span id="stNotif" class="badge">-</span>
+          <button class="btn ghost small" data-action="appSettings" type="button">열기</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>번역 설정</h2>
+        <label class="field">
+          <span>내 언어 (번역 결과)</span>
+          <select id="setMyLang"></select>
+        </label>
+        <label class="field">
+          <span>상대 언어 (자동 번역·음성 인식)</span>
+          <select id="setPartnerLang"></select>
+        </label>
+        <label class="switch"><input type="checkbox" id="setAutoTranslate"><span>SNS 받은 메시지 자동 번역</span></label>
+        <label class="switch"><input type="checkbox" id="setTts"><span>음성 통역 결과를 소리로 읽어주기</span></label>
+        <label class="switch"><input type="checkbox" id="setToneWarn"><span>톤 경고 사용</span></label>
+      </div>
+
+      <div class="card">
+        <h2>데이터</h2>
+        <p class="muted">대화 기록은 이 기기에만 저장되고 서버로 전송되지 않아요.</p>
+        <button class="btn ghost" id="clearLogBtn" type="button">감지된 대화 기록 지우기</button>
+        <p class="hint" id="appVersion">MySocial 5.0.0</p>
+        <p class="hint">모든 번역과 분석은 기기에서 처리됩니다.</p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="nav" aria-label="주요 메뉴">
+    <button class="nav-btn active" data-tab-target="translate" type="button"><span class="nav-ico">🌐</span><span>통역</span></button>
+    <button class="nav-btn" data-tab-target="tone" type="button"><span class="nav-ico">⚠️</span><span>톤</span></button>
+    <button class="nav-btn" data-tab-target="thermo" type="button"><span class="nav-ico">🌡️</span><span>온도</span></button>
+    <button class="nav-btn" data-tab-target="settings" type="button"><span class="nav-ico">⚙️</span><span>설정</span></button>
+  </nav>
+</div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<script src="./core/languages.js"></script>
+<script src="./core/tone.js"></script>
+<script src="./core/thermometer.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

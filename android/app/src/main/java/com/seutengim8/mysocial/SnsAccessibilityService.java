@@ -1,0 +1,191 @@
+package com.seutengim8.mysocial;
+
+import android.accessibilityservice.AccessibilityService;
+import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public class SnsAccessibilityService extends AccessibilityService {
+    private static final long DEBOUNCE_MS = 320;
+    private static final int SEEN_CAP = 300;
+    private static final long SEEN_TTL_MS = 60_000;
+    private static final int MAX_NODES = 120;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final LinkedHashMap<String, Long> seen = new LinkedHashMap<String, Long>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+            return size() > SEEN_CAP;
+        }
+    };
+    private boolean scanScheduled = false;
+
+    private final Runnable scanRunnable = new Runnable() {
+        @Override
+        public void run() {
+            scanScheduled = false;
+            scan();
+        }
+    };
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        scanScheduled = false;
+    }
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event == null) return;
+        String pkg = event.getPackageName() == null ? "" : event.getPackageName().toString();
+        if (shouldIgnorePackage(pkg)) return;
+        if (!scanScheduled) {
+            scanScheduled = true;
+            handler.postDelayed(scanRunnable, DEBOUNCE_MS);
+        }
+    }
+
+    @Override
+    public void onInterrupt() {
+        handler.removeCallbacks(scanRunnable);
+        scanScheduled = false;
+    }
+
+    @Override
+    public void onDestroy() {
+        handler.removeCallbacks(scanRunnable);
+        SnsOverlayService.hide(this);
+        super.onDestroy();
+    }
+
+    private boolean shouldIgnorePackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return true;
+        String self = getPackageName();
+        return pkg.equals(self)
+                || pkg.equals("com.android.systemui")
+                || pkg.equals("com.android.settings")
+                || pkg.startsWith("com.android.providers");
+    }
+
+    private void scan() {
+        AccessibilityNodeInfo root;
+        try {
+            root = getRootInActiveWindow();
+        } catch (Exception e) {
+            return;
+        }
+        if (root == null) return;
+        String pkg = root.getPackageName() == null ? "" : root.getPackageName().toString();
+        if (shouldIgnorePackage(pkg)) return;
+
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        List<AccessibilityNodeInfo> leaves = new ArrayList<>();
+        collect(root, leaves, 0);
+        long now = System.currentTimeMillis();
+        pruneSeen(now);
+
+        String myLang = AssistantPrefs.myLang(this);
+        String partnerLang = AssistantPrefs.partnerLang(this);
+        boolean autoTranslate = AssistantPrefs.autoTranslate(this);
+        Rect bounds = new Rect();
+
+        for (AccessibilityNodeInfo node : leaves) {
+            CharSequence cs = node.getText();
+            if (cs == null) continue;
+            String text = cs.toString().trim();
+            if (!looksLikeMessage(text)) continue;
+
+            node.getBoundsInScreen(bounds);
+            if (bounds.width() <= 0 || bounds.height() <= 0) continue;
+            boolean fromMe = bounds.centerX() > screenWidth * 0.56f;
+
+            String key = pkg + "|" + text;
+            Long prev = seen.get(key);
+            if (prev != null && now - prev < SEEN_TTL_MS) continue;
+            seen.put(key, now);
+
+            ChatLog.add(this, now, pkg, text, fromMe);
+
+            if (!autoTranslate || fromMe) continue;
+            String detected = LanguageUtil.detect(text, LanguageUtil.isLatin(partnerLang) ? partnerLang : "en");
+            if (detected == null || detected.equals(myLang)) continue;
+            if (!LanguageUtil.isSupported(detected)) continue;
+
+            final String finalText = text;
+            TranslationHelper.translate(text, detected, myLang, (translated, src, error) -> {
+                if (error != null || translated == null) return;
+                if (translated.trim().equals(finalText.trim())) return;
+                SnsOverlayService.showTranslation(getApplicationContext(), pkg, finalText, translated);
+            });
+        }
+    }
+
+    private void collect(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out, int depth) {
+        if (node == null || depth > 24 || out.size() >= MAX_NODES) return;
+        int count = node.getChildCount();
+        boolean hasTextChild = false;
+        for (int i = 0; i < count; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            if (child.getChildCount() > 0) hasTextChild = true;
+            collect(child, out, depth + 1);
+            if (out.size() >= MAX_NODES) break;
+        }
+        if (hasTextChild) return;
+        if (!node.isVisibleToUser()) return;
+        if (node.isEditable()) return;
+        if (node.getText() == null || node.getText().length() == 0) return;
+        CharSequence cls = node.getClassName();
+        if (cls != null && cls.toString().contains("EditText")) return;
+        if (!insideMessageList(node)) return;
+        out.add(node);
+    }
+
+    private boolean insideMessageList(AccessibilityNodeInfo node) {
+        AccessibilityNodeInfo cur = node.getParent();
+        int hops = 0;
+        while (cur != null && hops < 12) {
+            CharSequence cls = cur.getClassName();
+            String name = cls == null ? "" : cls.toString();
+            if (name.contains("RecyclerView") || name.contains("ListView") || name.contains("GridView")) {
+                return true;
+            }
+            cur = cur.getParent();
+            hops++;
+        }
+        return false;
+    }
+
+    private boolean looksLikeMessage(String text) {
+        if (text.length() < 2 || text.length() > 500) return false;
+        boolean hasLetter = false;
+        for (int i = 0; i < text.length(); i++) {
+            if (Character.isLetter(text.charAt(i))) {
+                hasLetter = true;
+                break;
+            }
+        }
+        if (!hasLetter) return false;
+        if (text.matches("^[\\d\\s:/.\\-]+$")) return false;
+        if (text.matches("^(오전|오후|AM|PM)?\\s*\\d{1,2}:\\d{2}(\\s*(오전|오후|AM|PM))?$")) return false;
+        if (text.matches("^\\d{4}[.\\-/]\\d{1,2}[.\\-/]\\d{1,2}.*$")) return false;
+        if (text.equals("읽음") || text.equals("전송") || text.equals("전송 중") || text.equals("편집")) return false;
+        return true;
+    }
+
+    private void pruneSeen(long now) {
+        List<String> stale = new ArrayList<>();
+        for (Map.Entry<String, Long> e : seen.entrySet()) {
+            if (now - e.getValue() > SEEN_TTL_MS) stale.add(e.getKey());
+            else break;
+        }
+        for (String k : stale) seen.remove(k);
+    }
+}

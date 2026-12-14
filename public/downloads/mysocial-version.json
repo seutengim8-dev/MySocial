@@ -1,9 +1,9 @@
 {
-  "versionCode": 7,
-  "versionName": "4.9.0",
+  "versionCode": 8,
+  "versionName": "5.0.0",
   "url": "/downloads/mysocial.apk",
-  "sha256": "525bc81978d3340c2e7d85649bf373a81ea8c0edef1380ad47990d699e61cf69",
-  "size": 3827571,
-  "notes": "인터넷 없이 근거리 메시지 (Nearby)",
-  "publishedAt": "2026-12-10T12:41:27.499Z"
+  "sha256": "d0412071b2d06256027995bb05f2cc2c462d98af12e94d68e07ab235ce357140",
+  "size": 30958555,
+  "notes": "SNS 실시간 통역(카톡·라인·디스코드 등), 음성 통화 통역, 보내기 전 톤 경고, 관계 온도계",
+  "publishedAt": "2026-12-14T12:18:49.797Z"
 }

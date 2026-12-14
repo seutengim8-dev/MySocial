@@ -4,4 +4,6 @@
     <string name="title_activity_main">MySocial</string>
     <string name="package_name">com.seutengim8.mysocial</string>
     <string name="custom_url_scheme">com.seutengim8.mysocial</string>
+    <string name="accessibility_label">MySocial SNS 통역</string>
+    <string name="accessibility_description">카카오톡·라인·디스코드 등에서 받은 메시지를 감지해 번역하고, 대화 흐름을 기기 안에서만 분석해 관계 온도계와 톤 경고에 활용합니다.</string>
 </resources>
