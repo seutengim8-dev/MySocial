@@ -65,7 +65,7 @@ JAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-17..." ANDROID_HOME="C:/Users/Y
 
 ## 설치 차단 대응
 
-- **Android Play Protect "앱이 차단됨"**: 설치 창의 **추가 정보 → 무시하고 설치**. 삼성 기기는 설정 → 보안 및 개인정보 보호 → **자동 차단(Auto Blocker)** 을 잠시 끈 뒤 설치. 계속 막히면 Play 스토어 → Play 프로텍트 → ⚙ → 앱 검사 잠시 끄기. Android 13+에서 접근성 서비스가 잠기면 설정 → 애플리케이션 → MySocial → ⋮ → **제한된 설정 허용**.
+- **Android Play Protect "앱이 차단됨" 반복**: 우리 앱은 `BIND_ACCESSIBILITY_SERVICE`를 선언하므로 Google Play Protect가 인터넷 경유 설치를 자동 차단한다(구글 개발자 가이드의 "App blocked to protect your device"). "무시하고 설치"만 누르면 검사가 켜져 있어 계속 다시 뜬다. 설치 중 Play 스토어 → 프로필 → Play 프로텍트 → ⚙ → **Play 프로텍트로 앱 검사 끄기** → APK 설치 → 설치 후 다시 켜기. 삼성 기기는 **자동 차단(Auto Blocker)** 도 잠시 끈다. 검사를 끌 수 없으면(고급 보호 등) 차단·만료가 없는 PWA(`/app/`)를 사용한다. Android 13+에서 접근성 서비스가 잠기면 설정 → 애플리케이션 → MySocial → ⋮ → **제한된 설정 허용**. 장기적으로는 Play 스토어 배포 또는 Play Protect 이의신청(무료, 텍스트 번역 유틸리티는 허용 사례)으로 근본 해결 가능.
 - **iOS**: IPA는 Sideloadly/AltStore로 무료 Apple ID 서명 후 설치. 설정 → 일반 → VPN 및 기기 관리 → **개발자 신뢰**, iOS 16+는 설정 → 개인정보 보호 및 보안 → **개발자 모드** 켜기. 무료 서명은 7일 후 다시 서명.
 - 앱 자체에서 OS 차단을 없앨 수는 없어서(비공식 배포 특성), 랜딩 `#blocked` 섹션과 앱 설정의 "설치가 차단될 때" 카드에 단계별 안내를 제공하고, 차단·만료가 없는 PWA 설치 경로(`/app/`)를 함께 안내한다.
 

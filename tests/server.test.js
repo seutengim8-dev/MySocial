@@ -41,6 +41,7 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(html, /id="blocked-android"/);
     assert.match(html, /id="blocked-ios"/);
     assert.match(html, /Play Protect/);
+    assert.match(html, /Play 프로텍트로 앱 검사/);
     assert.match(html, /개발자 모드/);
     assert.equal(res.headers.get("x-content-type-options"), "nosniff");
   });
@@ -58,6 +59,7 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(html, /id="installHelpCard"/);
     assert.match(html, /id="restrictedHint"/);
     assert.match(html, /제한된 설정 허용/);
+    assert.match(html, /Play 프로텍트로 앱 검사/);
     const appJs = await fetch(`${base}/app/app.js`);
     assert.equal(appJs.status, 200);
     assert.match(await appJs.text(), /renderLiveThermo/);
