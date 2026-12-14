@@ -26,6 +26,7 @@ public class SnsAccessibilityService extends AccessibilityService {
         }
     };
     private boolean scanScheduled = false;
+    private String lastToneText = "";
 
     private final Runnable scanRunnable = new Runnable() {
         @Override
@@ -95,6 +96,9 @@ public class SnsAccessibilityService extends AccessibilityService {
         String partnerLang = AssistantPrefs.partnerLang(this);
         boolean autoTranslate = AssistantPrefs.autoTranslate(this);
         Rect bounds = new Rect();
+        boolean added = false;
+
+        checkTypingTone(root, pkg);
 
         for (AccessibilityNodeInfo node : leaves) {
             CharSequence cs = node.getText();
@@ -112,6 +116,7 @@ public class SnsAccessibilityService extends AccessibilityService {
             seen.put(key, now);
 
             ChatLog.add(this, now, pkg, text, fromMe);
+            added = true;
 
             if (!autoTranslate || fromMe) continue;
             String detected = LanguageUtil.detect(text, LanguageUtil.isLatin(partnerLang) ? partnerLang : "en");
@@ -125,6 +130,55 @@ public class SnsAccessibilityService extends AccessibilityService {
                 SnsOverlayService.showTranslation(getApplicationContext(), pkg, finalText, translated);
             });
         }
+
+        if (added) {
+            RealtimeAnalyzer.TempResult temp = RealtimeAnalyzer.analyzeTemperature(ChatLog.recent(this, 40));
+            SnsOverlayService.showLiveState(getApplicationContext(), temp.temperature, temp.icon, temp.label);
+        }
+    }
+
+    private void checkTypingTone(AccessibilityNodeInfo root, String pkg) {
+        if (!AssistantPrefs.toneWarn(this)) {
+            lastToneText = "";
+            return;
+        }
+        String typed = findEditableText(root, 0);
+        if (typed == null) {
+            lastToneText = "";
+            return;
+        }
+        String text = typed.trim();
+        if (text.length() < 2) {
+            lastToneText = "";
+            return;
+        }
+        if (text.equals(lastToneText)) return;
+        lastToneText = text;
+        RealtimeAnalyzer.ToneResult res = RealtimeAnalyzer.analyzeTone(text);
+        if ("safe".equals(res.level)) {
+            SnsOverlayService.dismissTone(getApplicationContext());
+            return;
+        }
+        SnsOverlayService.showTone(getApplicationContext(), pkg, res.level, res.score, res.label, res.suggestion, res.softened);
+    }
+
+    private String findEditableText(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 24) return null;
+        if (node.isEditable()) {
+            CharSequence cs = node.getText();
+            if (cs != null) {
+                String s = cs.toString().trim();
+                if (!s.isEmpty()) return s;
+            }
+        }
+        int count = node.getChildCount();
+        for (int i = 0; i < count; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            String found = findEditableText(child, depth + 1);
+            if (found != null) return found;
+        }
+        return null;
     }
 
     private void collect(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out, int depth) {

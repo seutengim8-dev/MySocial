@@ -49,6 +49,11 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(html, /core\/web-translate\.js/);
     assert.match(html, /manifest\.webmanifest/);
     assert.match(html, /id="installBtn"/);
+    assert.match(html, /id="liveThermoCard"/);
+    assert.match(html, /id="liveThermoValue"/);
+    const appJs = await fetch(`${base}/app/app.js`);
+    assert.equal(appJs.status, 200);
+    assert.match(await appJs.text(), /renderLiveThermo/);
     const wt = await fetch(`${base}/app/core/web-translate.js`);
     assert.equal(wt.status, 200);
     const js = await fetch(`${base}/app/core/tone.js`);

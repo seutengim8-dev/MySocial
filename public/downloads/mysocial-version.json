@@ -1,9 +1,9 @@
 {
-  "versionCode": 9,
-  "versionName": "5.1.0",
+  "versionCode": 10,
+  "versionName": "5.2.0",
   "url": "/downloads/mysocial.apk",
-  "sha256": "b0b2a26fda8ee86080edeb9a5e1dafca45b27680096af0cdb040ab7d36043f2d",
-  "size": 30980071,
-  "notes": "iOS 추가, 안드로이드 다운로드 설치 개선, PWA 홈 화면 추가, 보안·번역 안정화",
-  "publishedAt": "2026-12-14T12:25:45.665Z"
+  "sha256": "a3ebdf2eeb6be85ccffe74a18b292bdf21b6d0d6dc38cc5ef8b93dd940e5c2b9",
+  "size": 30984560,
+  "notes": "실시간 관계 온도·톤 경고(Android 플로팅 배지·입력 중 톤 검사), 앱 내 실시간 관계 온도 카드",
+  "publishedAt": "2026-12-14T12:38:09.041Z"
 }

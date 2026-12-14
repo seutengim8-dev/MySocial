@@ -6,8 +6,18 @@ import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
+
 final class ChatLog {
     private ChatLog() {}
+
+    static final class Entry {
+        long t;
+        String pkg;
+        String text;
+        boolean fromMe;
+    }
 
     private static final String PREFS = "sns_chat_log";
     private static final String KEY = "entries";
@@ -41,6 +51,24 @@ final class ChatLog {
     static synchronized String listJson(Context c) {
         SharedPreferences sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         return read(sp).toString();
+    }
+
+    static synchronized List<Entry> recent(Context c, int limit) {
+        SharedPreferences sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        JSONArray arr = read(sp);
+        List<Entry> out = new ArrayList<>();
+        int start = Math.max(0, arr.length() - Math.max(1, limit));
+        for (int i = start; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            Entry e = new Entry();
+            e.t = o.optLong("t");
+            e.pkg = o.optString("pkg");
+            e.text = o.optString("text");
+            e.fromMe = o.optBoolean("fromMe");
+            out.add(e);
+        }
+        return out;
     }
 
     static synchronized void clear(Context c) {

@@ -1,4 +1,4 @@
-const CACHE = "mysocial-shell-v2";
+const CACHE = "mysocial-shell-v3";
 const SHELL = [
   "./",
   "./index.html",

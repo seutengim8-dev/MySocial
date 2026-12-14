@@ -404,7 +404,10 @@
             ? "이미 번역 대상 언어예요."
             : `${langName(res.sourceLang)} → ${langName(res.targetLang)} · 브라우저 내장 번역`;
           box.replaceChildren(h("div", "translated", res.text), h("div", "meta", meta));
-          if (!res.skipped) addWebLog({ pkg: "web", text: res.text || text });
+          if (!res.skipped) {
+            addWebLog({ pkg: "web", text: res.text || text });
+            refreshLog();
+          }
         } catch (e) {
           box.classList.remove("hidden");
           box.replaceChildren(
@@ -617,6 +620,7 @@
     if (!webVoice.active) return;
     renderVoiceState({ type: "final", original: text, translated, error });
     addWebLog({ pkg: "voice", text: translated || text });
+    refreshLog();
     if (translated && state.settings.tts) speakWeb(translated, mine);
   }
 
@@ -632,10 +636,41 @@
     }
   }
 
+  function renderLiveThermo(entries) {
+    const val = $("liveThermoValue");
+    if (!val) return;
+    const label = $("liveThermoLabel");
+    const marker = $("liveThermoMarker");
+    const count = $("liveThermoCount");
+    const hint = $("liveThermoHint");
+    hint.textContent = !isNative
+      ? "문장 통역·음성 통역으로 대화가 쌓일 때마다 자동으로 다시 계산돼요. 다른 앱 화면 자동 감지는 Android 앱에서 동작해요."
+      : isIOS
+        ? "음성 통역으로 감지된 대화가 쌓일 때마다 자동으로 다시 계산돼요. (iOS는 다른 앱 화면을 직접 읽지 못해요)"
+        : "접근성 서비스가 카톡·라인·디스코드 메시지를 감지할 때마다 실시간으로 다시 계산하고, 플로팅 창에도 표시해요.";
+    const list = (entries || []).filter((e) => e && String(e.text || "").trim());
+    if (!list.length) {
+      val.textContent = "--°C";
+      label.textContent = "대화를 기다리는 중";
+      marker.style.left = "50%";
+      count.textContent = "대기 중";
+      count.className = "badge";
+      return;
+    }
+    const recent = list.slice(-40);
+    const result = thermo.analyzeRelationship(recent.map((e) => ({ fromMe: !!e.fromMe, text: e.text, at: e.t })));
+    val.textContent = `${result.temperature}°C`;
+    label.textContent = `${result.icon} ${result.label}`;
+    marker.style.left = `${result.temperature}%`;
+    count.textContent = `최근 ${recent.length}개`;
+    count.className = "badge " + (result.temperature <= 45 ? "warn" : "ok");
+  }
+
   async function refreshLog() {
     const box = $("translationLog");
     try {
       const entries = await getLogEntries();
+      renderLiveThermo(entries);
       if (!entries.length) {
         box.replaceChildren(h("p", "muted", !isNative
           ? "아직 기록이 없어요. 문장 통역이나 음성 통역을 사용하면 여기에 쌓여요."
@@ -876,6 +911,8 @@
       if (!document.hidden) {
         checkSharedText();
         refreshStatus();
+        const active = document.querySelector(".tab.active");
+        if (active && active.dataset.tab === "translate") refreshLog();
       }
     }, 3000);
   }

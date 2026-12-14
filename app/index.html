@@ -40,12 +40,25 @@
           <h2>SNS 자동 번역</h2>
           <span id="accessBadge" class="badge">확인 중</span>
         </div>
-        <p class="muted">카카오톡·라인·디스코드 등에서 받은 메시지를 감지해 내 언어로 번역하고 플로팅 창으로 보여줘요.</p>
+        <p class="muted">카카오톡·라인·디스코드 등에서 받은 메시지를 감지해 내 언어로 번역하고 플로팅 창으로 보여줘요. 접근성 서비스가 켜져 있으면 실시간 관계 온도와 입력 중인 문장의 톤 경고도 함께 알려줘요.</p>
         <div class="row wrap">
           <button class="btn primary" data-action="accessibility" type="button">접근성 서비스 켜기</button>
           <button class="btn ghost" data-action="overlay" type="button">오버레이 권한</button>
         </div>
         <p class="hint" id="accessHint">Android 앱에서 사용할 수 있어요.</p>
+      </div>
+
+      <div class="card" id="liveThermoCard">
+        <div class="row between">
+          <h2>실시간 관계 온도</h2>
+          <span id="liveThermoCount" class="badge">대기 중</span>
+        </div>
+        <div class="temp-hero">
+          <span id="liveThermoValue" class="temp-value">--°C</span>
+          <span id="liveThermoLabel" class="temp-label">대화를 기다리는 중</span>
+        </div>
+        <div class="temp-gauge"><i id="liveThermoMarker" style="left: 50%"></i></div>
+        <p class="hint" id="liveThermoHint">대화가 쌓이면 관계 온도가 실시간으로 업데이트돼요.</p>
       </div>
 
       <div class="card">
@@ -128,7 +141,7 @@
       <div class="card">
         <h2>권한 상태</h2>
         <div class="perm-row">
-          <div><strong>접근성 서비스</strong><small>다른 SNS의 채팅 감지·자동 번역</small></div>
+          <div><strong>접근성 서비스</strong><small>다른 SNS의 채팅 감지·자동 번역·실시간 온도·톤 경고</small></div>
           <span id="stAccess" class="badge">-</span>
           <button class="btn ghost small" data-action="accessibility" type="button">열기</button>
         </div>
@@ -168,7 +181,7 @@
         <h2>데이터</h2>
         <p class="muted">대화 기록은 이 기기에만 저장되고 서버로 전송되지 않아요.</p>
         <button class="btn ghost" id="clearLogBtn" type="button">감지된 대화 기록 지우기</button>
-        <p class="hint" id="appVersion">MySocial 5.1.0</p>
+        <p class="hint" id="appVersion">MySocial 5.2.0</p>
         <p class="hint">번역과 분석은 기기에서 처리되고, 대화 기록은 이 기기에만 저장됩니다.</p>
       </div>
     </section>
