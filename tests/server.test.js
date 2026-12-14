@@ -38,6 +38,10 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(html, /releases\/download\/ios-latest\/mysocial\.ipa/);
     assert.match(html, /id="desktop"/);
     assert.match(html, /PC\/Mac에 앱으로 설치/);
+    assert.match(html, /id="blocked-android"/);
+    assert.match(html, /id="blocked-ios"/);
+    assert.match(html, /Play Protect/);
+    assert.match(html, /개발자 모드/);
     assert.equal(res.headers.get("x-content-type-options"), "nosniff");
   });
 
@@ -51,6 +55,9 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(html, /id="installBtn"/);
     assert.match(html, /id="liveThermoCard"/);
     assert.match(html, /id="liveThermoValue"/);
+    assert.match(html, /id="installHelpCard"/);
+    assert.match(html, /id="restrictedHint"/);
+    assert.match(html, /제한된 설정 허용/);
     const appJs = await fetch(`${base}/app/app.js`);
     assert.equal(appJs.status, 200);
     assert.match(await appJs.text(), /renderLiveThermo/);

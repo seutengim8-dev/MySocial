@@ -160,6 +160,31 @@
           <span id="stNotif" class="badge">-</span>
           <button class="btn ghost small" data-action="appSettings" type="button">열기</button>
         </div>
+        <p class="hint hidden" id="restrictedHint"></p>
+      </div>
+
+      <div class="card" id="installHelpCard">
+        <h2>설치가 차단될 때</h2>
+        <p class="muted">Play 스토어·App Store 밖에서 설치하면 기기 보안이 차단 안내를 띄울 수 있어요. 아래 순서대로 허용하면 돼요.</p>
+        <details class="help" id="androidHelp">
+          <summary>🤖 Android — "앱이 차단됨" / 설치 안 됨</summary>
+          <ol>
+            <li><b>Play Protect "앱이 차단됨"</b> 창에서 <b>추가 정보 → 무시하고 설치</b>를 눌러요. (또는 <b>고급 → 무시하고 설치</b>)</li>
+            <li><b>삼성 자동 차단</b>: 설정 → 보안 및 개인정보 보호 → <b>자동 차단</b>을 잠시 끄고 설치한 뒤 다시 켜요.</li>
+            <li>계속 막히면: Play 스토어 → 프로필 → <b>Play 프로텍트</b> → ⚙ → <b>Play 프로텍트로 앱 검사</b>를 잠시 끄고 설치 후 다시 켜요.</li>
+            <li><b>"출처를 알 수 없는 앱"</b>: 설정 → 애플리케이션 → 특별한 접근 → <b>출처를 알 수 없는 앱 설치</b> → Chrome(또는 파일을 연 앱) 허용.</li>
+            <li><b>접근성 서비스가 안 켜질 때</b> (Android 13 이상): 설정 → 애플리케이션 → <b>MySocial</b> → 우측 상단 ⋮ → <b>제한된 설정 허용</b> 후 다시 켜요.</li>
+          </ol>
+        </details>
+        <details class="help" id="iosHelp">
+          <summary>🍎 iPhone · iPad — 설치 차단 / 확인되지 않은 개발자</summary>
+          <ol>
+            <li>IPA는 iPhone에서 바로 설치되지 않아요. 컴퓨터에서 <b>Sideloadly</b>(또는 AltStore)로 무료 Apple ID에 서명해 설치해요.</li>
+            <li><b>"확인되지 않은 개발자"</b>: 설정 → 일반 → <b>VPN 및 기기 관리</b> → Apple ID 개발자 앱 → <b>개발자 신뢰</b>.</li>
+            <li><b>"개발자 모드"</b> (iOS 16 이상): 설정 → 개인정보 보호 및 보안 → <b>개발자 모드</b> 켜기 → 재부팅 → 잠금 해제 후 켜기.</li>
+            <li>무료 Apple ID 서명은 <b>7일 후 만료</b>돼요. 다시 Sideloadly로 서명하면 기록은 유지돼요.</li>
+          </ol>
+        </details>
       </div>
 
       <div class="card">

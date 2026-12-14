@@ -217,6 +217,15 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 .impact-zero { color: var(--muted); }
 .factor small { color: var(--muted); font-size: 12px; }
 
+.help {
+  background: #0c1427; border: 1px solid var(--line); border-radius: 12px;
+  padding: 10px 12px;
+}
+.help summary { font-weight: 700; font-size: 13px; cursor: pointer; }
+.help[open] summary { margin-bottom: 8px; }
+.help ol { margin: 0; padding-left: 20px; color: var(--muted); font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
+.help b { color: var(--text); }
+
 .nav {
   position: fixed; left: 0; right: 0; bottom: 0;
   display: flex; justify-content: center; gap: 4px;

@@ -63,6 +63,12 @@ JAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-17..." ANDROID_HOME="C:/Users/Y
 
 서명: `zipalign -p -f 4` → `apksigner sign`(릴리스 키스토어) → `public/downloads/mysocial.apk` 교체 → `node scripts/apk-version.js <versionCode> <versionName> "<메모>"`.
 
+## 설치 차단 대응
+
+- **Android Play Protect "앱이 차단됨"**: 설치 창의 **추가 정보 → 무시하고 설치**. 삼성 기기는 설정 → 보안 및 개인정보 보호 → **자동 차단(Auto Blocker)** 을 잠시 끈 뒤 설치. 계속 막히면 Play 스토어 → Play 프로텍트 → ⚙ → 앱 검사 잠시 끄기. Android 13+에서 접근성 서비스가 잠기면 설정 → 애플리케이션 → MySocial → ⋮ → **제한된 설정 허용**.
+- **iOS**: IPA는 Sideloadly/AltStore로 무료 Apple ID 서명 후 설치. 설정 → 일반 → VPN 및 기기 관리 → **개발자 신뢰**, iOS 16+는 설정 → 개인정보 보호 및 보안 → **개발자 모드** 켜기. 무료 서명은 7일 후 다시 서명.
+- 앱 자체에서 OS 차단을 없앨 수는 없어서(비공식 배포 특성), 랜딩 `#blocked` 섹션과 앱 설정의 "설치가 차단될 때" 카드에 단계별 안내를 제공하고, 차단·만료가 없는 PWA 설치 경로(`/app/`)를 함께 안내한다.
+
 ## 배포
 
 - Render Free 한 대, `main` 푸시 시 자동 배포 (`render.yaml`).

@@ -68,9 +68,24 @@ h2{font-size:clamp(22px,3vw,30px);letter-spacing:-.02em;margin:0 0 8px}
 .plat a.btn{display:inline-flex;padding:10px 15px;border-radius:12px;text-decoration:none;font-weight:750;font-size:14px;color:#fff;background:linear-gradient(120deg,var(--blue),#8b72f4)}
 .plat a.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
 .privacy{margin-top:28px;padding:18px 20px;border-radius:18px;background:rgba(84,214,208,.07);border:1px solid rgba(84,214,208,.28);font-size:14px;color:#c9f5f2}
+.blocked{margin-top:18px;padding:22px;border-radius:20px;background:rgba(251,191,36,.06);border:1px solid rgba(251,191,36,.32)}
+.blocked h3{margin:0 0 8px;font-size:19px;display:flex;align-items:center;gap:8px}
+.blocked-intro{margin:0 0 16px;color:#f3e3b5;font-size:13px}
+.blocked-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.blocked-card{background:rgba(11,16,32,.55);border:1px solid rgba(251,191,36,.25);border-radius:16px;padding:16px}
+.blocked-card h4{margin:0 0 10px;font-size:15px}
+.blocked-card ol{margin:0;padding-left:20px;color:var(--muted);font-size:13px}
+.blocked-card li{margin-bottom:8px}
+.blocked-card li b{color:var(--text)}
+.blocked-card code{background:rgba(255,255,255,.08);padding:1px 5px;border-radius:5px;font-size:12px}
+.blocked-note{margin:11px 0 0;color:var(--muted);font-size:12px}
+.no-block{margin-top:16px;padding:14px 16px;border-radius:14px;background:rgba(84,214,208,.08);border:1px solid rgba(84,214,208,.3);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.no-block p{margin:4px 0 0;color:var(--muted);font-size:13px;flex-basis:100%}
+.no-block a.btn{display:inline-flex;padding:10px 15px;border-radius:12px;text-decoration:none;font-weight:750;font-size:14px;color:#fff;background:linear-gradient(120deg,#0f766e,#0891b2);white-space:nowrap}
+.plat .blocked-link{display:inline-block;margin-top:10px;font-size:12px;font-weight:700;color:#fde68a;text-decoration:none;border-bottom:1px dashed rgba(253,230,138,.5)}
 footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding-top:30px;color:var(--muted);font-size:13px}
 footer a{color:var(--muted);margin-right:14px}
-@media(max-width:820px){.hero{grid-template-columns:1fr;gap:24px}.cards,.steps,.platforms{grid-template-columns:1fr}header nav{display:none}}
+@media(max-width:820px){.hero{grid-template-columns:1fr;gap:24px}.cards,.steps,.platforms,.blocked-grid{grid-template-columns:1fr}header nav{display:none}}
 </style>
 </head>
 <body>
@@ -154,7 +169,9 @@ footer a{color:var(--muted);margin-right:14px}
           </ol>
           <div class="btn-row">
             <a class="btn" href="/downloads/mysocial.apk" type="application/vnd.android.package-archive" download="mysocial.apk">APK 다운로드</a>
+            <a class="btn ghost" href="/app/">앱(PWA)으로 열기</a>
           </div>
+          <a class="blocked-link" href="#blocked-android">🚫 "앱이 차단되었습니다"가 뜨나요? 해결 방법 →</a>
         </div>
         <div class="plat" id="desktop">
           <h3>💻 Windows · macOS</h3>
@@ -179,8 +196,43 @@ footer a{color:var(--muted);margin-right:14px}
             <a class="btn" href="/app/">앱으로 열기 (홈 화면 추가)</a>
             <a class="btn ghost" href="https://github.com/seutengim8-dev/MySocial/releases/download/ios-latest/mysocial.ipa" rel="noopener">IPA 다운로드</a>
           </div>
+          <a class="blocked-link" href="#blocked-ios">🚫 "확인되지 않은 개발자"·설치 차단이 뜨나요? 해결 방법 →</a>
         </div>
       </div>
+
+      <div class="blocked" id="blocked">
+        <h3>🚫 "앱이 차단되었습니다"가 뜰 때</h3>
+        <p class="blocked-intro">MySocial은 Google Play·App Store 밖에서 직접 설치하는 앱이라, 기기 보안 기능이 설치를 막을 수 있어요. 앱에 문제가 있어서가 아니라 등록되지 않은 출처라서 뜨는 안내예요. 아래 순서대로 허용하면 설치돼요. (설치 후에는 다시 켜 두세요.)</p>
+        <div class="blocked-grid">
+          <div class="blocked-card" id="blocked-android">
+            <h4>🤖 Android — 앱이 차단됨 / 설치 안 됨</h4>
+            <ol>
+              <li><b>Play Protect "앱이 차단됨"</b> 창이 뜨면 <b>추가 정보</b> → <b>무시하고 설치</b>를 눌러요. (또는 <b>고급 → 무시하고 설치</b>)</li>
+              <li><b>삼성 자동 차단(Auto Blocker)</b>: 설정 → <b>보안 및 개인정보 보호</b> → <b>자동 차단</b>을 잠시 끄고 설치한 뒤 다시 켜요.</li>
+              <li>그래도 Play Protect가 막으면: Play 스토어 → 오른쪽 위 <b>프로필</b> → <b>Play 프로텍트</b> → ⚙(설정) → <b>Play 프로텍트로 앱 검사</b>를 잠시 끄고 설치한 뒤 다시 켜요.</li>
+              <li><b>"출처를 알 수 없는 앱"</b>: 안내의 <b>설정</b>을 눌러 파일을 연 앱(Chrome·삼성 인터넷)의 <b>앱 설치 허용</b>을 켜요. 또는 설정 → 애플리케이션 → <b>특별한 접근</b> → <b>출처를 알 수 없는 앱 설치</b> → Chrome 허용.</li>
+              <li><b>실시간 기능을 켤 때</b> (Android 13 이상): 설정 → 애플리케이션 → <b>MySocial</b> → 오른쪽 위 ⋮ → <b>제한된 설정 허용</b>을 누른 뒤 앱 설정에서 <b>접근성 서비스</b>를 켜요.</li>
+            </ol>
+            <p class="blocked-note">카카오톡·인스타그램 안에서 링크를 열었다면 "Chrome에서 열기"로 다시 받아 주세요. APK는 릴리스 키로 서명되어 있으며, 다운로드 화면에 표시된 SHA-256으로 파일을 확인할 수 있어요.</p>
+          </div>
+          <div class="blocked-card" id="blocked-ios">
+            <h4>🍎 iPhone · iPad — 설치 차단 / 확인되지 않은 개발자</h4>
+            <ol>
+              <li><b>IPA 파일은 iPhone에서 바로 열면 설치가 막혀요.</b> 컴퓨터에서 <b>Sideloadly</b>(또는 AltStore)를 열고 <code>mysocial.ipa</code>를 끌어다 놓아요.</li>
+              <li>iPhone을 USB로 연결하고 무료 Apple ID를 입력한 뒤 <b>Start</b>를 눌러요. (2단계 인증 계정은 앱 전용 비밀번호 사용)</li>
+              <li><b>"확인되지 않은 개발자"</b>가 뜨면: 설정 → 일반 → <b>VPN 및 기기 관리</b> → Apple ID 개발자 앱 → <b>개발자 신뢰</b>를 눌러요.</li>
+              <li><b>"개발자 모드"</b>를 켜라고 하면 (iOS 16 이상): 설정 → 개인정보 보호 및 보안 → <b>개발자 모드</b> 켜기 → 재부팅 → 잠금 해제 후 <b>켜기</b>를 눌러요.</li>
+              <li><b>7일 후 "사용할 수 없음"</b>: 무료 Apple ID 서명은 7일 만료돼요. 같은 Sideloadly로 다시 서명하면 앱 기록은 그대로 유지돼요.</li>
+            </ol>
+            <p class="blocked-note">Sideloadly에서 "앱을 설치할 수 없음"이 뜨면 최신 버전으로 업데이트하고, 기존 MySocial을 삭제한 뒤 다시 시도해 보세요. Apple은 서명·신뢰 절차를 없앨 수 없어서, 차단이 싫으면 아래 PWA 설치를 쓰면 돼요.</p>
+          </div>
+        </div>
+        <div class="no-block">
+          <div><b>🧩 차단 없이 바로 설치하고 싶다면 — PWA(브라우저 앱)</b><p>Google Play·App Store 검사를 거치지 않아 차단·신뢰·7일 만료가 없어요. 문장·음성 통역, 톤 검사, 실시간 관계 온도, 기록을 쓸 수 있어요. (다른 앱 화면 자동 감지·플로팅 창은 Android APK 전용)</p></div>
+          <a class="btn" href="/app/">PWA로 설치 (차단 없음)</a>
+        </div>
+      </div>
+
       <div class="privacy">🔒 대화 내용은 기기 안에서만 처리되고 서버에 저장되지 않아요. Android·iOS 앱은 온디바이스 ML Kit 번역을 사용하고, PC 웹 앱은 브라우저 내장 번역(Chrome Translator API)을 사용해요. 웹·PC 앱의 음성 인식은 브라우저(Chrome·Edge)의 음성 인식 기능을 사용해요.</div>
     </section>
   </main>

@@ -254,6 +254,14 @@
     setRow("stOverlay", overlayOk, !isNative ? "앱 전용" : isIOS ? "미지원" : null);
     setRow("stMic", micOk);
     setRow("stNotif", notifOk, !isNative ? "앱 전용" : null);
+    const restrictedHint = $("restrictedHint");
+    if (restrictedHint) {
+      const showRestricted = isNative && isAndroid && !accessOk;
+      restrictedHint.classList.toggle("hidden", !showRestricted);
+      restrictedHint.textContent = showRestricted
+        ? "Android 13 이상에서 접근성 서비스가 켜지지 않으면: 설정 → 애플리케이션 → MySocial → 우측 상단 ⋮ → 제한된 설정 허용을 누른 뒤 다시 켜 주세요."
+        : "";
+    }
 
     const voiceBtn = $("voiceBtn");
     const voiceHint = $("voiceHint");
@@ -1008,6 +1016,11 @@
 
   // ---------- init ----------
   async function init() {
+    if (isNative) {
+      const helpId = isIOS ? "iosHelp" : isAndroid ? "androidHelp" : "";
+      const helpEl = helpId ? $(helpId) : null;
+      if (helpEl) helpEl.setAttribute("open", "");
+    }
     if (!isNative && "serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
       try {
         navigator.serviceWorker.register("./sw.js").catch(() => {});
