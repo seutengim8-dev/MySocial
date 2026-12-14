@@ -1,14 +1,17 @@
 {
+  "id": "./",
   "name": "MySocial — SNS 동시통역 어시스턴트",
   "short_name": "MySocial",
   "description": "실시간 동시통역, 보내기 전 톤 경고, 관계 온도계",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
   "background_color": "#0b1020",
   "theme_color": "#0b1020",
   "lang": "ko",
+  "categories": ["productivity", "social", "utilities"],
   "icons": [
     {
       "src": "./icons/icon-192.png",
@@ -21,6 +24,34 @@
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "톤 검사",
+      "short_name": "톤 검사",
+      "description": "보내기 전 메시지 톤 검사",
+      "url": "./?tab=tone",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "관계 온도계",
+      "short_name": "온도계",
+      "description": "대화로 관계 온도 측정",
+      "url": "./?tab=thermo",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

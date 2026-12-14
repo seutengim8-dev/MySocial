@@ -49,6 +49,9 @@ button { cursor: pointer; }
   padding: 18px 16px 12px;
 }
 
+.top-actions { display: flex; align-items: center; gap: 8px; }
+.top-actions .btn { white-space: nowrap; }
+
 .brand { display: flex; align-items: center; gap: 11px; }
 .brand strong { display: block; font-size: 19px; letter-spacing: -0.01em; }
 .brand small { display: block; color: var(--muted); font-size: 12px; }

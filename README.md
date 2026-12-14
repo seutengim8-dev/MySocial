@@ -12,7 +12,7 @@ SNS 앱이 아니라, **모든 SNS를 더 잘 쓰도록 도와주는 앱**이야
 ## 구조
 
 - `server.js` — 의존성 없는 Node 정적 서버. 웹은 다운로드 껍데기(`public/`)만 제공하고 `/api/health`, `/api/app-version`을 응답한다.
-- `app/` — Capacitor 앱 UI + 핵심 엔진(`app/core/*.js`: 언어 감지, 톤 분석, 관계 온도계). 브라우저에서는 `http://localhost:3000/app/`로 미리 볼 수 있다.
+- `app/` — Capacitor 앱 UI + 핵심 엔진(`app/core/*.js`: 언어 감지, 톤 분석, 관계 온도계, 웹 내장 번역). 브라우저에서는 `http://localhost:3000/app/`로 미리 볼 수 있고, PC PWA로 설치할 수도 있다.
 - `android/` — Capacitor Android 프로젝트. 접근성 서비스(채팅 감지·번역), 플로팅 오버레이, 음성 통역 서비스, ML Kit 번역 플러그인 포함.
 - `ios/` — Capacitor iOS 프로젝트. `SnsAssistant` 플러그인(ML Kit Translate, SFSpeechRecognizer+AVSpeechSynthesizer 음성 통역), 공유 시트 확장(`ios/App/ShareExtension`, `mysocial://share` URL 스킴).
 - `public/` — 랜딩/다운로드 페이지와 `downloads/mysocial.apk`, 버전 메타.
@@ -27,6 +27,13 @@ iOS는 다른 앱 화면을 읽거나 전역 오버레이를 띄울 수 없어�
 - 배포: Apple Developer 계정(유료) 없이 쓰도록 GitHub Actions(macOS)에서 **unsigned IPA**를 빌드해 GitHub Release `ios-latest`에 올린다. 사용자는 Sideloadly/AltStore 등에 무료 Apple ID로 사이드로드해 설치한다. (IPA 파일은 iOS에서 문서로 표시되며, 설치 앱이 필요하다.)
 - 설치 없이 바로 쓰려면 `/app/`을 Safari에서 열고 **공유 → 홈 화면에 추가**(PWA)하면 앱처럼 사용할 수 있다(톤·온도계·기록은 동작, 온디바이스 번역은 네이티브 앱에서만).
 - 로컬 빌드는 macOS + Xcode + CocoaPods 필요: `npx cap sync ios && cd ios/App && pod install && open App.xcworkspace`.
+
+## PC(Windows · macOS · Linux) 앱
+
+- Chrome·Edge로 `/app/`을 열고 **PC/Mac에 앱으로 설치**(앱 설정의 설치 버튼 또는 주소창 설치 아이콘)를 누르면 작업표시줄·Dock 아이콘과 독립 창으로 실행되는 PWA로 설치된다.
+- PC 앱에서 바로 되는 것: 문장 통역(Chrome 내장 Translator API, 모델 다운로드 후 오프라인), 음성 통역(Web Speech API + TTS), 톤 검사, 관계 온도계, 최근 기록(localStorage). 서비스 워커가 셸을 캐시해 오프라인에서도 톤·온도계·기록이 동작한다.
+- 다른 앱 메시지 자동 감지·플로팅 창은 브라우저 제약으로 Android 앱에서만 지원한다.
+- macOS Safari는 **파일 → Dock에 추가**로 설치할 수 있다.
 
 ## 실행
 

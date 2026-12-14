@@ -20,6 +20,10 @@
   })();
   const isIOS = platform === "ios";
   const isAndroid = platform === "android";
+  const webTranslate = window.MS.webTranslate;
+  const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  const hasWebSpeech = !isNative && !!SpeechRecognitionCtor;
+  const WEB_LOG_KEY = "ms_web_log";
 
   const DEFAULT_SETTINGS = {
     myLang: "ko",
@@ -33,9 +37,13 @@
     settings: { ...DEFAULT_SETTINGS },
     status: null,
     voiceActive: false,
+    webMic: false,
     translating: false,
     lastSharedText: ""
   };
+
+  const webVoice = { active: false, recognition: null, restartTimer: null, lastFinal: "", lastFinalAt: 0 };
+  let deferredInstallPrompt = null;
 
   function getNative() {
     try {
@@ -71,6 +79,51 @@
     }
   }
 
+  function isStandalone() {
+    try {
+      const standalone = window.matchMedia && window.matchMedia("(display-mode: standalone)").matches;
+      return !!standalone || navigator.standalone === true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // ---------- web/desktop local log ----------
+  function readWebLog() {
+    try {
+      const raw = localStorage.getItem(WEB_LOG_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function addWebLog(entry) {
+    const list = readWebLog();
+    list.push({ t: Date.now(), pkg: entry.pkg || "web", text: String(entry.text || ""), fromMe: !!entry.fromMe });
+    if (list.length > 400) list.splice(0, list.length - 400);
+    try {
+      localStorage.setItem(WEB_LOG_KEY, JSON.stringify(list));
+    } catch (e) {
+      // storage may be unavailable in private mode
+    }
+  }
+
+  function clearWebLog() {
+    try {
+      localStorage.removeItem(WEB_LOG_KEY);
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  async function getLogEntries() {
+    if (!isNative) return readWebLog();
+    const res = await native.getLog();
+    return (res && res.entries) || [];
+  }
+
   // ---------- tabs ----------
   function switchTab(name) {
     document.querySelectorAll(".tab").forEach((sec) => {
@@ -80,7 +133,7 @@
       btn.classList.toggle("active", btn.dataset.tabTarget === name);
     });
     window.scrollTo({ top: 0 });
-    if (name === "translate" && isNative) refreshLog();
+    if (name === "translate") refreshLog();
   }
 
   document.querySelectorAll("[data-tab-target]").forEach((btn) => {
@@ -178,35 +231,45 @@
   function renderStatus(status) {
     const accessOk = !!(status && status.accessibility);
     const overlayOk = !!(status && status.overlay);
-    const micOk = !!(status && status.mic);
-    const notifOk = !!(status && status.notifications);
+    const micOk = isNative ? !!(status && status.mic) : !!state.webMic;
+    const notifOk = isNative
+      ? !!(status && status.notifications)
+      : typeof Notification !== "undefined" && Notification.permission === "granted";
 
     const accessBadge = $("accessBadge");
-    accessBadge.textContent = !isNative ? "웹 미리보기" : isIOS ? "공유·입력" : accessOk ? "켜짐" : "꺼짐";
-    accessBadge.className = "badge " + (!isNative ? "" : isIOS || accessOk ? "ok" : "warn");
+    accessBadge.textContent = !isNative
+      ? isStandalone() ? "설치된 앱" : "웹·PC 앱"
+      : isIOS ? "공유·입력" : accessOk ? "켜짐" : "꺼짐";
+    accessBadge.className = "badge " + (!isNative ? "ok" : isIOS || accessOk ? "ok" : "warn");
 
     $("accessHint").textContent = !isNative
-      ? "웹 미리보기에서는 톤 검사와 관계 온도계를 바로 써볼 수 있어요. 자동 감지·번역은 앱에서 동작해요."
+      ? "웹·PC 앱에서는 문장 통역(브라우저 내장 번역), 음성 통역, 톤 검사, 관계 온도계를 사용할 수 있어요. 다른 앱 메시지 자동 감지는 Android 앱에서 동작해요."
       : isIOS
         ? "iOS는 다른 앱 화면을 직접 읽을 수 없어요. 문장 통역·음성 통역·공유 시트(톤 검사)로 모든 SNS를 도와줘요."
         : accessOk
           ? "접근성 서비스가 켜져 있어요. 지원 앱에서 외국어 메시지를 감지하면 번역 창이 떠요."
           : "접근성 서비스를 켜야 다른 SNS의 메시지를 감지할 수 있어요.";
 
-    setRow("stAccess", accessOk, isIOS ? "미지원" : null);
-    setRow("stOverlay", overlayOk, isIOS ? "미지원" : null);
+    setRow("stAccess", accessOk, !isNative ? "앱 전용" : isIOS ? "미지원" : null);
+    setRow("stOverlay", overlayOk, !isNative ? "앱 전용" : isIOS ? "미지원" : null);
     setRow("stMic", micOk);
-    setRow("stNotif", notifOk);
+    setRow("stNotif", notifOk, !isNative ? "앱 전용" : null);
 
     const voiceBtn = $("voiceBtn");
     const voiceHint = $("voiceHint");
-    state.voiceActive = !!(status && status.voiceActive);
-    voiceBtn.disabled = !isNative;
+    state.voiceActive = isNative ? !!(status && status.voiceActive) : webVoice.active;
+    voiceBtn.disabled = isNative ? false : !hasWebSpeech;
     voiceBtn.textContent = state.voiceActive ? "음성 통역 중지" : "음성 통역 시작";
     voiceBtn.classList.toggle("danger", state.voiceActive);
     voiceBtn.classList.toggle("primary", !state.voiceActive);
     if (!isNative) {
-      voiceHint.textContent = "MySocial 앱에서 마이크 권한과 함께 동작해요.";
+      if (!hasWebSpeech) {
+        voiceHint.textContent = "이 브라우저에서는 음성 인식을 지원하지 않아요. 최신 Chrome·Edge(PC)나 MySocial 앱에서 사용해 주세요.";
+      } else if (state.voiceActive) {
+        voiceHint.textContent = "상대 언어 음성을 듣고 있어요. 통역 결과는 아래와 소리로 나와요.";
+      } else {
+        voiceHint.textContent = `${langName(state.settings.partnerLang)} 음성을 인식해 ${langName(state.settings.myLang)}로 통역해요. 시작을 누르고 마이크 권한을 허용해 주세요. (브라우저 음성 인식 사용)`;
+      }
     } else if (state.voiceActive) {
       voiceHint.textContent = isIOS
         ? "상대 언어 음성을 듣고 있어요. 통역 결과는 아래와 소리로 나와요."
@@ -221,7 +284,7 @@
       voiceHint.textContent = `상대 언어(${langName(state.settings.partnerLang)}) 음성을 인식해 ${langName(state.settings.myLang)}로 번역해요.`;
     }
 
-    if (status && status.versionName) {
+    if (isNative && status && status.versionName) {
       $("appVersion").textContent = `MySocial ${status.versionName} (${status.versionCode || ""})`.trim();
     }
   }
@@ -239,7 +302,15 @@
 
   async function refreshStatus() {
     if (!isNative) {
-      $("envBadge").textContent = "웹 미리보기";
+      try {
+        if (navigator.permissions && navigator.permissions.query) {
+          const perm = await navigator.permissions.query({ name: "microphone" });
+          state.webMic = perm.state === "granted";
+        }
+      } catch (e) {
+        // microphone permission query is optional
+      }
+      $("envBadge").textContent = isStandalone() ? "설치된 앱" : "웹·PC";
       renderStatus(null);
       return;
     }
@@ -254,7 +325,10 @@
 
   async function handleAction(action) {
     if (!isNative) {
-      toast("MySocial 앱에서 열 수 있어요.");
+      if (action === "accessibility") toast("다른 앱 메시지 자동 감지는 Android 앱에서 동작해요.");
+      else if (action === "overlay") toast("다른 앱 위 플로팅 창은 Android 앱에서 동작해요.");
+      else if (action === "appSettings") toast("브라우저 주소창의 사이트 설정에서 마이크 권한을 바꿀 수 있어요.");
+      else toast("MySocial 앱에서 열 수 있어요.");
       return;
     }
     try {
@@ -304,11 +378,44 @@
         return;
       }
       if (!isNative) {
-        box.classList.remove("hidden");
-        box.replaceChildren(
-          h("div", "translated", "통역 엔진은 MySocial 앱(Android·iOS)에서 동작해요."),
-          h("div", "meta", "웹 미리보기에서는 톤 검사와 관계 온도계를 바로 써볼 수 있어요. 앱을 설치하면 온디바이스 번역(ML Kit)을 사용할 수 있어요.")
-        );
+        if (state.translating) return;
+        if (!webTranslate.isSupported()) {
+          box.classList.remove("hidden");
+          box.replaceChildren(
+            h("div", "translated", "이 브라우저에서는 내장 번역을 사용할 수 없어요."),
+            h("div", "meta", "최신 Chrome·Edge(PC)에서 열면 브라우저 내장 번역으로 통역할 수 있어요. Android·iOS MySocial 앱은 온디바이스 ML Kit 번역을 사용해요.")
+          );
+          return;
+        }
+        state.translating = true;
+        $("translateBtn").disabled = true;
+        $("translateBtn").textContent = "번역 중…";
+        try {
+          const res = await webTranslate.translate({
+            text,
+            source: $("srcLang").value,
+            target: $("dstLang").value,
+            onProgress: (p) => {
+              $("translateBtn").textContent = `번역 모델 준비 중… ${Math.round(p * 100)}%`;
+            }
+          });
+          box.classList.remove("hidden");
+          const meta = res.skipped
+            ? "이미 번역 대상 언어예요."
+            : `${langName(res.sourceLang)} → ${langName(res.targetLang)} · 브라우저 내장 번역`;
+          box.replaceChildren(h("div", "translated", res.text), h("div", "meta", meta));
+          if (!res.skipped) addWebLog({ pkg: "web", text: res.text || text });
+        } catch (e) {
+          box.classList.remove("hidden");
+          box.replaceChildren(
+            h("div", "translated", "번역하지 못했어요."),
+            h("div", "meta", (e && e.message) || "브라우저 내장 번역을 사용할 수 없어요.")
+          );
+        } finally {
+          state.translating = false;
+          $("translateBtn").disabled = false;
+          $("translateBtn").textContent = "번역하기";
+        }
         return;
       }
       if (state.translating) return;
@@ -340,7 +447,16 @@
     });
 
     $("voiceBtn").addEventListener("click", async () => {
-      if (!isNative) return;
+      if (!isNative) {
+        if (!hasWebSpeech) return;
+        if (webVoice.active) {
+          stopWebVoice();
+          toast("음성 통역을 중지했어요.");
+        } else {
+          startWebVoice();
+        }
+        return;
+      }
       try {
         if (state.voiceActive) {
           await native.stopVoiceInterpreter();
@@ -383,24 +499,149 @@
     box.classList.remove("hidden");
     const nodes = [];
     if (translated) nodes.push(h("div", "translated", translated));
-    if (original) nodes.push(h("div", "meta", original));
+    if (original) nodes.push(h("div", "meta", translated ? original : "듣는 중… " + original));
     if (data.error) nodes.push(h("div", "meta", data.error));
     box.replaceChildren(...nodes);
   }
 
-  async function refreshLog() {
-    const box = $("translationLog");
-    if (!isNative) {
-      box.replaceChildren(h("p", "muted", "웹 미리보기에서는 기록이 없어요. 앱에서 감지되거나 음성 통역된 대화가 여기에 쌓여요."));
+  function startWebVoice() {
+    if (!SpeechRecognitionCtor) return;
+    let rec;
+    try {
+      rec = new SpeechRecognitionCtor();
+    } catch (e) {
+      toast("음성 인식을 시작하지 못했어요.");
       return;
     }
+    rec.lang = langs.speechLocale(state.settings.partnerLang);
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    webVoice.recognition = rec;
+    webVoice.active = true;
+
+    rec.onresult = (event) => {
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        const transcript = ((result[0] && result[0].transcript) || "").trim();
+        if (!transcript) continue;
+        if (result.isFinal) handleWebVoiceFinal(transcript);
+        else interim += (interim ? " " : "") + transcript;
+      }
+      if (interim) renderVoiceState({ type: "partial", original: interim, translated: "" });
+    };
+    rec.onerror = (event) => {
+      const code = event && event.error;
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        toast("마이크 권한이 필요해요.");
+        stopWebVoice();
+      } else if (code === "language-not-supported") {
+        toast("이 브라우저에서는 선택한 언어의 음성 인식을 지원하지 않아요.");
+        stopWebVoice();
+      } else if (code === "audio-capture") {
+        toast("마이크를 찾을 수 없어요.");
+        stopWebVoice();
+      }
+    };
+    rec.onend = () => {
+      if (!webVoice.active) return;
+      clearTimeout(webVoice.restartTimer);
+      webVoice.restartTimer = setTimeout(() => {
+        if (!webVoice.active) return;
+        try {
+          rec.start();
+        } catch (e) {
+          // already restarting
+        }
+      }, 350);
+    };
     try {
-      const res = await native.getLog();
-      const entries = (res && res.entries) || [];
+      rec.start();
+      toast("음성 통역을 시작했어요. 스피커폰으로 상대 목소리를 들려주세요.");
+    } catch (e) {
+      stopWebVoice();
+      toast("음성 인식을 시작하지 못했어요.");
+      return;
+    }
+    refreshStatus();
+  }
+
+  function stopWebVoice() {
+    webVoice.active = false;
+    clearTimeout(webVoice.restartTimer);
+    webVoice.restartTimer = null;
+    const rec = webVoice.recognition;
+    webVoice.recognition = null;
+    if (rec) {
+      rec.onend = null;
+      rec.onresult = null;
+      rec.onerror = null;
+      try {
+        rec.stop();
+      } catch (e) {
+        // ignore stop errors
+      }
+    }
+    if (window.speechSynthesis) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (e) {
+        // ignore
+      }
+    }
+    renderVoiceState({ type: "stopped" });
+    refreshStatus();
+  }
+
+  async function handleWebVoiceFinal(text) {
+    const now = Date.now();
+    if (text === webVoice.lastFinal && now - webVoice.lastFinalAt < 2500) return;
+    webVoice.lastFinal = text;
+    webVoice.lastFinalAt = now;
+    renderVoiceState({ type: "partial", original: text, translated: "" });
+    const partner = state.settings.partnerLang;
+    const mine = state.settings.myLang;
+    let translated = "";
+    let error = "";
+    try {
+      if (webTranslate.isSupported()) {
+        const res = await webTranslate.translate({ text, source: partner, target: mine });
+        if (!res.skipped) translated = res.text;
+      } else {
+        error = "브라우저 내장 번역을 사용할 수 없어 원문만 표시해요.";
+      }
+    } catch (e) {
+      error = (e && e.message) || "번역하지 못했어요.";
+    }
+    if (!webVoice.active) return;
+    renderVoiceState({ type: "final", original: text, translated, error });
+    addWebLog({ pkg: "voice", text: translated || text });
+    if (translated && state.settings.tts) speakWeb(translated, mine);
+  }
+
+  function speakWeb(text, langCode) {
+    try {
+      if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = langs.speechLocale(langCode);
+      window.speechSynthesis.speak(utter);
+    } catch (e) {
+      // speech output is optional
+    }
+  }
+
+  async function refreshLog() {
+    const box = $("translationLog");
+    try {
+      const entries = await getLogEntries();
       if (!entries.length) {
-        box.replaceChildren(h("p", "muted", isIOS
-          ? "아직 기록이 없어요. 음성 통역을 사용하면 인식된 대화가 여기에 쌓여요."
-          : "아직 감지된 대화가 없어요. 접근성 서비스를 켜고 카톡·라인·디스코드에서 대화해 보세요."));
+        box.replaceChildren(h("p", "muted", !isNative
+          ? "아직 기록이 없어요. 문장 통역이나 음성 통역을 사용하면 여기에 쌓여요."
+          : isIOS
+            ? "아직 기록이 없어요. 음성 통역을 사용하면 인식된 대화가 여기에 쌓여요."
+            : "아직 감지된 대화가 없어요. 접근성 서비스를 켜고 카톡·라인·디스코드에서 대화해 보세요."));
         return;
       }
       const recent = entries.slice(-20).reverse();
@@ -433,7 +674,8 @@
       "com.Slack": "슬랙",
       "com.nhn.android.band": "밴드",
       "voice": "음성 통역",
-      "share": "공유한 문장"
+      "share": "공유한 문장",
+      "web": "웹 번역"
     };
     return map[pkg] || pkg || "SNS";
   }
@@ -553,22 +795,21 @@
   }
 
   async function loadThermoFromLog() {
-    if (!isNative) {
-      toast("웹 미리보기에서는 붙여넣기로 분석해 보세요.");
-      return;
-    }
     try {
-      const res = await native.getLog();
-      const entries = (res && res.entries) || [];
+      const entries = await getLogEntries();
       if (entries.length === 0) {
-        toast(isIOS ? "감지된 대화가 없어요. 음성 통역을 사용한 뒤 다시 시도해 주세요." : "감지된 대화가 없어요. 접근성 서비스를 켜고 대화한 뒤 다시 시도해 주세요.");
+        toast(!isNative
+          ? "기록이 없어요. 문장 통역이나 음성 통역을 사용한 뒤 다시 시도해 주세요."
+          : isIOS
+            ? "감지된 대화가 없어요. 음성 통역을 사용한 뒤 다시 시도해 주세요."
+            : "감지된 대화가 없어요. 접근성 서비스를 켜고 대화한 뒤 다시 시도해 주세요.");
         return;
       }
       const messages = entries.map((e) => ({ fromMe: !!e.fromMe, text: e.text, at: e.t }));
       renderThermo(thermo.analyzeRelationship(messages));
-      toast(`최근 감지 대화 ${messages.length}개로 측정했어요.`);
+      toast(`최근 대화 ${messages.length}개로 측정했어요.`);
     } catch (e) {
-      toast("감지된 대화를 불러오지 못했어요.");
+      toast(isNative ? "감지된 대화를 불러오지 못했어요." : "기록을 불러오지 못했어요.");
     }
   }
 
@@ -607,7 +848,9 @@
   function bindMisc() {
     $("clearLogBtn").addEventListener("click", async () => {
       if (!isNative) {
-        toast("MySocial 앱에서만 기록을 지울 수 있어요.");
+        clearWebLog();
+        toast("대화 기록을 지웠어요.");
+        refreshLog();
         return;
       }
       try {
@@ -637,6 +880,95 @@
     }, 3000);
   }
 
+  // ---------- install (desktop PWA / home screen) ----------
+  function setupInstall() {
+    const card = $("installCard");
+    const topBtn = $("installTop");
+    const btn = $("installBtn");
+    const hint = $("installHint");
+    if (!card) return;
+    if (isNative) {
+      card.classList.add("hidden");
+      if (topBtn) topBtn.classList.add("hidden");
+      return;
+    }
+
+    const ua = navigator.userAgent || "";
+    const uaIsIOS = /iPad|iPhone|Pod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const uaIsAndroid = /Android/i.test(ua);
+    const desktop = !uaIsIOS && !uaIsAndroid;
+
+    const syncButtons = () => {
+      const standalone = isStandalone();
+      if (topBtn) topBtn.classList.toggle("hidden", standalone || !desktop);
+      if (btn) {
+        btn.classList.toggle("hidden", standalone);
+        btn.textContent = deferredInstallPrompt ? "PC에 앱으로 설치" : "앱으로 설치";
+      }
+    };
+
+    const guidance = () => {
+      if (isStandalone()) return "이미 설치된 앱으로 실행 중이에요.";
+      if (uaIsIOS) return "Safari 공유 버튼 → 홈 화면에 추가를 누르면 앱처럼 설치돼요.";
+      if (uaIsAndroid) return "Chrome 메뉴(⋮) → 앱 설치를 누르면 홈 화면·앱 목록에 추가돼요.";
+      return "Chrome·Edge에서 설치 버튼이 보이면 누르세요. 안 보이면 주소창 오른쪽의 설치 아이콘이나 브라우저 메뉴 → 앱 설치(앱으로 설치)를 선택하세요. (macOS Safari: 파일 → Dock에 추가)";
+    };
+
+    syncButtons();
+    if (hint) hint.textContent = guidance();
+
+    window.addEventListener("beforeinstallprompt", (event) => {
+      event.preventDefault();
+      deferredInstallPrompt = event;
+      syncButtons();
+      if (hint) hint.textContent = "설치하면 바탕화면·작업표시줄·Dock에서 MySocial을 앱처럼 열 수 있어요.";
+    });
+
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      syncButtons();
+      if (hint) hint.textContent = "설치 완료! 바탕화면·작업표시줄·Dock의 MySocial 아이콘으로 실행할 수 있어요.";
+      toast("MySocial을 이 기기에 설치했어요.");
+      refreshStatus();
+    });
+
+    const clickInstall = async () => {
+      if (isStandalone()) {
+        toast("이미 앱으로 실행 중이에요.");
+        return;
+      }
+      if (deferredInstallPrompt) {
+        const promptEvent = deferredInstallPrompt;
+        deferredInstallPrompt = null;
+        try {
+          promptEvent.prompt();
+          await promptEvent.userChoice;
+        } catch (e) {
+          // prompt may be dismissed
+        }
+        syncButtons();
+        return;
+      }
+      if (uaIsIOS) toast("Safari 공유 버튼 → 홈 화면에 추가를 눌러 주세요.");
+      else if (uaIsAndroid) toast("Chrome 메뉴(⋮) → 앱 설치를 눌러 주세요.");
+      else toast("주소창의 설치 아이콘이나 브라우저 메뉴 → 앱 설치를 사용해 주세요. (Safari: 파일 → Dock에 추가)");
+    };
+    if (topBtn) topBtn.addEventListener("click", clickInstall);
+    if (btn) btn.addEventListener("click", clickInstall);
+  }
+
+  async function loadWebVersion() {
+    if (isNative) return;
+    try {
+      const res = await fetch("/api/app-version", { cache: "no-store" });
+      if (!res.ok) return;
+      const meta = await res.json();
+      if (meta && meta.versionName) $("appVersion").textContent = `MySocial ${meta.versionName}`;
+    } catch (e) {
+      // keep default version label
+    }
+  }
+
   // ---------- init ----------
   async function init() {
     if (!isNative && "serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
@@ -653,11 +985,18 @@
     bindTone();
     bindThermo();
     bindMisc();
+    setupInstall();
     await refreshStatus();
     if (isNative) {
       refreshLog();
       checkSharedText();
       $("translationLog").replaceChildren(h("p", "muted", "불러오는 중…"));
+    } else {
+      loadWebVersion();
+      refreshLog();
+      const params = new URLSearchParams(location.search);
+      const tab = params.get("tab");
+      if (tab && ["translate", "tone", "thermo", "settings"].includes(tab)) switchTab(tab);
     }
   }
 

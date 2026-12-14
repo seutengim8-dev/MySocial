@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b1020">
 <title>MySocial — 모든 SNS 위에서 통하는 동시통역 어시스턴트</title>
-<meta name="description" content="카카오톡·라인·디스코드 등 모든 SNS에서 실시간 동시통역, 보내기 전 톤 경고, 관계 온도계를 지원하는 Android·iOS 앱.">
+<meta name="description" content="카카오톡·라인·디스코드 등 모든 SNS에서 실시간 동시통역, 보내기 전 톤 경고, 관계 온도계를 지원하는 Android·iOS·PC 앱.">
 <style>
 :root{--bg:#0b1020;--panel:#121c33;--line:#26344f;--text:#edf3ff;--muted:#93a4c2;--blue:#6d8cff;--cyan:#54d6d0}
 *{box-sizing:border-box}
@@ -59,7 +59,7 @@ h2{font-size:clamp(22px,3vw,30px);letter-spacing:-.02em;margin:0 0 8px}
 .step b{display:flex;align-items:center;gap:9px;font-size:15px}
 .step b::before{counter-increment:step;content:counter(step);width:24px;height:24px;border-radius:50%;background:rgba(109,140,255,.18);border:1px solid rgba(109,140,255,.45);color:#c7d2ff;display:grid;place-items:center;font-size:12px;flex:none}
 .step p{margin:9px 0 0;color:var(--muted);font-size:13px}
-.platforms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:22px}
+.platforms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:22px}
 .plat{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:20px}
 .plat h3{margin:0 0 10px;font-size:17px;display:flex;align-items:center;gap:8px}
 .plat ol{margin:0 0 14px;padding-left:20px;color:var(--muted);font-size:14px}
@@ -93,7 +93,7 @@ footer a{color:var(--muted);margin-right:14px}
         <div class="cta" id="cta">
           <a class="download android" id="androidBtn" href="/downloads/mysocial.apk" type="application/vnd.android.package-archive" download="mysocial.apk">⬇ Android 앱 다운로드 (APK)</a>
           <a class="download ios primary-mobile" href="https://github.com/seutengim8-dev/MySocial/releases/download/ios-latest/mysocial.ipa" rel="noopener"> iOS 앱 다운로드 (IPA)</a>
-          <a class="download web primary-mobile" href="/app/">📱 MySocial 앱으로 열기 (홈 화면 추가)</a>
+          <a class="download web primary-mobile" id="webBtn" href="/app/">💻 PC/Mac에 앱으로 설치</a>
           <div class="meta" id="apkMeta">최신 버전 확인 중…</div>
         </div>
         <p class="note" id="platformNote">Android는 APK를 내려받아 설치하면 돼요. iPhone은 홈 화면에 추가하면 바로 앱처럼 쓸 수 있고, IPA 파일을 사이드로드할 수도 있어요.</p>
@@ -156,6 +156,19 @@ footer a{color:var(--muted);margin-right:14px}
             <a class="btn" href="/downloads/mysocial.apk" type="application/vnd.android.package-archive" download="mysocial.apk">APK 다운로드</a>
           </div>
         </div>
+        <div class="plat" id="desktop">
+          <h3>💻 Windows · macOS</h3>
+          <ol>
+            <li>Chrome 또는 Edge로 이 페이지를 열고 <b>PC/Mac에 앱으로 설치</b>를 눌러요.</li>
+            <li>앱 화면 설정의 <b>앱으로 설치</b> 버튼(또는 주소창 오른쪽 설치 아이콘)을 누르면 설치돼요.</li>
+            <li>바탕화면·작업표시줄·Dock의 MySocial 아이콘으로 바탕 창 없이 앱처럼 실행해요. 오프라인에서도 톤 검사·관계 온도계·기록이 동작해요.</li>
+          </ol>
+          <div class="btn-row">
+            <a class="btn" href="/app/">PC에 앱으로 설치</a>
+            <a class="btn ghost" href="/app/?tab=settings">설치 화면 열기</a>
+          </div>
+          <p style="margin:10px 0 0;color:var(--muted);font-size:12px">macOS Safari는 메뉴 <b>파일 → Dock에 추가</b>로 설치해요. 웹 앱 번역은 브라우저 내장 번역(Chrome·Edge)을 사용해요.</p>
+        </div>
         <div class="plat" id="ios">
           <h3>🍎 iPhone · iPad</h3>
           <ol>
@@ -168,7 +181,7 @@ footer a{color:var(--muted);margin-right:14px}
           </div>
         </div>
       </div>
-      <div class="privacy">🔒 대화 내용은 기기 안에서만 처리되고 서버에 저장되지 않아요. 번역은 온디바이스 번역 엔진을 사용하며, 모델을 한 번 내려받으면 오프라인에서도 동작해요.</div>
+      <div class="privacy">🔒 대화 내용은 기기 안에서만 처리되고 서버에 저장되지 않아요. Android·iOS 앱은 온디바이스 ML Kit 번역을 사용하고, PC 웹 앱은 브라우저 내장 번역(Chrome Translator API)을 사용해요. 웹·PC 앱의 음성 인식은 브라우저(Chrome·Edge)의 음성 인식 기능을 사용해요.</div>
     </section>
   </main>
 

@@ -36,6 +36,8 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(html, /MySocial/);
     assert.match(html, /mysocial\.apk/);
     assert.match(html, /releases\/download\/ios-latest\/mysocial\.ipa/);
+    assert.match(html, /id="desktop"/);
+    assert.match(html, /PC\/Mac에 앱으로 설치/);
     assert.equal(res.headers.get("x-content-type-options"), "nosniff");
   });
 
@@ -44,15 +46,29 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.equal(res.status, 200);
     const html = await res.text();
     assert.match(html, /core\/tone\.js/);
+    assert.match(html, /core\/web-translate\.js/);
     assert.match(html, /manifest\.webmanifest/);
+    assert.match(html, /id="installBtn"/);
+    const wt = await fetch(`${base}/app/core/web-translate.js`);
+    assert.equal(wt.status, 200);
     const js = await fetch(`${base}/app/core/tone.js`);
     assert.equal(js.status, 200);
     assert.match(js.headers.get("content-type"), /javascript/);
     const manifest = await fetch(`${base}/app/manifest.webmanifest`);
     assert.equal(manifest.status, 200);
     assert.match(manifest.headers.get("content-type"), /manifest\+json/);
+    const manifestJson = await manifest.json();
+    assert.equal(manifestJson.display, "standalone");
+    assert.ok(manifestJson.icons.some((icon) => icon.sizes === "512x512"));
+    assert.ok(manifestJson.shortcuts.length >= 2);
+    const icon512 = await fetch(`${base}/app/icons/icon-512.png`);
+    assert.equal(icon512.status, 200);
+    assert.equal(icon512.headers.get("content-type"), "image/png");
     const sw = await fetch(`${base}/app/sw.js`);
     assert.equal(sw.status, 200);
+    const swText = await sw.text();
+    assert.match(swText, /fetch/);
+    assert.match(swText, /web-translate\.js/);
   });
 
   await t.test("경로 traversal을 막는다", async () => {

@@ -10,6 +10,12 @@
     cta.classList.add(isIOS ? "platform-ios" : isAndroid ? "platform-android" : "platform-web");
   }
 
+  const webBtn = document.getElementById("webBtn");
+  if (webBtn) {
+    if (isIOS) webBtn.textContent = "📱 MySocial 앱으로 열기 (홈 화면 추가)";
+    else if (!isAndroid) webBtn.textContent = "💻 PC/Mac에 앱으로 설치";
+  }
+
   const note = document.getElementById("platformNote");
   if (note) {
     if (isIOS) {
@@ -17,7 +23,7 @@
     } else if (isAndroid) {
       note.textContent = "Chrome에서 다운로드하면 설치 화면이 바로 열려요. 카카오톡·인스타그램 인앱 브라우저에서 문서로 열리면 Chrome으로 다시 열어 주세요.";
     } else {
-      note.textContent = "Android는 APK, iPhone은 홈 화면 추가 또는 IPA 사이드로드로 설치해요.";
+      note.textContent = "컴퓨터에서는 [PC/Mac에 앱으로 설치]를 누른 뒤 Chrome·Edge 주소창의 설치 아이콘 또는 앱 설정의 [앱으로 설치]를 누르면 바탕화면·작업표시줄·Dock에 설치돼요. (macOS Safari는 파일 → Dock에 추가)";
     }
   }
 

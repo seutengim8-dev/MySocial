@@ -1,4 +1,4 @@
-const CACHE = "mysocial-shell-v1";
+const CACHE = "mysocial-shell-v2";
 const SHELL = [
   "./",
   "./index.html",
@@ -7,8 +7,11 @@ const SHELL = [
   "./core/languages.js",
   "./core/tone.js",
   "./core/thermometer.js",
+  "./core/web-translate.js",
   "./manifest.webmanifest",
-  "./icons/icon-192.png"
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/apple-touch-icon.png"
 ];
 
 self.addEventListener("install", (event) => {
@@ -33,15 +36,20 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (!url.pathname.startsWith("/app/")) return;
   event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) return cached;
-      return fetch(req).then((res) => {
+    fetch(req)
+      .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();
           caches.open(CACHE).then((cache) => cache.put(req, copy));
         }
         return res;
-      });
-    })
+      })
+      .catch(() =>
+        caches.match(req).then((cached) => {
+          if (cached) return cached;
+          if (req.mode === "navigate") return caches.match("./index.html");
+          return Response.error();
+        })
+      )
   );
 });
