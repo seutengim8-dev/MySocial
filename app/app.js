@@ -8,6 +8,18 @@
   const $ = (id) => document.getElementById(id);
   const native = getNative();
   const isNative = !!native;
+  const platform = (() => {
+    try {
+      if (window.Capacitor && typeof window.Capacitor.getPlatform === "function") {
+        return window.Capacitor.getPlatform();
+      }
+    } catch (e) {
+      // ignore
+    }
+    return "web";
+  })();
+  const isIOS = platform === "ios";
+  const isAndroid = platform === "android";
 
   const DEFAULT_SETTINGS = {
     myLang: "ko",
@@ -170,17 +182,19 @@
     const notifOk = !!(status && status.notifications);
 
     const accessBadge = $("accessBadge");
-    accessBadge.textContent = !isNative ? "웹 미리보기" : accessOk ? "켜짐" : "꺼짐";
-    accessBadge.className = "badge " + (!isNative ? "" : accessOk ? "ok" : "warn");
+    accessBadge.textContent = !isNative ? "웹 미리보기" : isIOS ? "공유·입력" : accessOk ? "켜짐" : "꺼짐";
+    accessBadge.className = "badge " + (!isNative ? "" : isIOS || accessOk ? "ok" : "warn");
 
     $("accessHint").textContent = !isNative
-      ? "Android 앱에서 접근성 서비스를 켜면 카톡·라인·디스코드 메시지를 자동으로 번역해요."
-      : accessOk
-        ? "접근성 서비스가 켜져 있어요. 지원 앱에서 외국어 메시지를 감지하면 번역 창이 떠요."
-        : "접근성 서비스를 켜야 다른 SNS의 메시지를 감지할 수 있어요.";
+      ? "웹 미리보기에서는 톤 검사와 관계 온도계를 바로 써볼 수 있어요. 자동 감지·번역은 앱에서 동작해요."
+      : isIOS
+        ? "iOS는 다른 앱 화면을 직접 읽을 수 없어요. 문장 통역·음성 통역·공유 시트(톤 검사)로 모든 SNS를 도와줘요."
+        : accessOk
+          ? "접근성 서비스가 켜져 있어요. 지원 앱에서 외국어 메시지를 감지하면 번역 창이 떠요."
+          : "접근성 서비스를 켜야 다른 SNS의 메시지를 감지할 수 있어요.";
 
-    setRow("stAccess", accessOk);
-    setRow("stOverlay", overlayOk);
+    setRow("stAccess", accessOk, isIOS ? "미지원" : null);
+    setRow("stOverlay", overlayOk, isIOS ? "미지원" : null);
     setRow("stMic", micOk);
     setRow("stNotif", notifOk);
 
@@ -192,9 +206,13 @@
     voiceBtn.classList.toggle("danger", state.voiceActive);
     voiceBtn.classList.toggle("primary", !state.voiceActive);
     if (!isNative) {
-      voiceHint.textContent = "Android 앱에서 마이크·오버레이 권한과 함께 동작해요.";
+      voiceHint.textContent = "MySocial 앱에서 마이크 권한과 함께 동작해요.";
     } else if (state.voiceActive) {
-      voiceHint.textContent = "상대 언어 음성을 듣고 있어요. 플로팅 창 또는 위 버튼으로 중지할 수 있어요.";
+      voiceHint.textContent = isIOS
+        ? "상대 언어 음성을 듣고 있어요. 통역 결과는 아래와 소리로 나와요."
+        : "상대 언어 음성을 듣고 있어요. 플로팅 창 또는 위 버튼으로 중지할 수 있어요.";
+    } else if (isIOS) {
+      voiceHint.textContent = `${langName(state.settings.partnerLang)} 음성을 인식해 ${langName(state.settings.myLang)}로 번역하고 소리로 읽어줘요. 통화 시 스피커폰으로 사용해 주세요.`;
     } else if (!overlayOk) {
       voiceHint.textContent = "먼저 오버레이 권한을 켜 주세요. (통화 중 화면 위에 번역 창 표시)";
     } else if (!micOk) {
@@ -208,8 +226,13 @@
     }
   }
 
-  function setRow(id, ok) {
+  function setRow(id, ok, unsupportedLabel) {
     const el = $(id);
+    if (unsupportedLabel) {
+      el.textContent = unsupportedLabel;
+      el.className = "badge";
+      return;
+    }
     el.textContent = ok ? "허용됨" : "필요";
     el.className = "badge " + (ok ? "ok" : "warn");
   }
@@ -220,7 +243,7 @@
       renderStatus(null);
       return;
     }
-    $("envBadge").textContent = "Android";
+    $("envBadge").textContent = isIOS ? "iOS" : isAndroid ? "Android" : platform;
     try {
       state.status = await native.getStatus();
       renderStatus(state.status);
@@ -231,13 +254,23 @@
 
   async function handleAction(action) {
     if (!isNative) {
-      toast("Android 앱에서 열 수 있어요.");
+      toast("MySocial 앱에서 열 수 있어요.");
       return;
     }
     try {
-      if (action === "accessibility") await native.openAccessibilitySettings();
-      else if (action === "overlay") await native.openOverlaySettings();
-      else if (action === "appSettings") await native.openAppSettings();
+      if (action === "accessibility") {
+        if (isIOS) {
+          toast("iOS는 접근성 자동 감지를 지원하지 않아요.");
+          return;
+        }
+        await native.openAccessibilitySettings();
+      } else if (action === "overlay") {
+        if (isIOS) {
+          toast("iOS는 다른 앱 위 오버레이를 지원하지 않아요.");
+          return;
+        }
+        await native.openOverlaySettings();
+      } else if (action === "appSettings") await native.openAppSettings();
     } catch (e) {
       toast("설정 화면을 열지 못했어요.");
     }
@@ -273,8 +306,8 @@
       if (!isNative) {
         box.classList.remove("hidden");
         box.replaceChildren(
-          h("div", "translated", "통역 엔진은 MySocial Android 앱에서 동작해요."),
-          h("div", "meta", "웹은 다운로드 껍데기예요. APK를 설치하면 온디바이스 번역(ML Kit)을 사용할 수 있어요.")
+          h("div", "translated", "통역 엔진은 MySocial 앱(Android·iOS)에서 동작해요."),
+          h("div", "meta", "웹 미리보기에서는 톤 검사와 관계 온도계를 바로 써볼 수 있어요. 앱을 설치하면 온디바이스 번역(ML Kit)을 사용할 수 있어요.")
         );
         return;
       }
@@ -320,7 +353,9 @@
             toast("오버레이 권한이 필요해요. 설정에서 켜 주세요.");
             await handleAction("overlay");
           } else if (res && res.reason === "permission") {
-            toast("마이크 권한이 필요해요.");
+            toast("마이크·음성 인식 권한이 필요해요.");
+          } else if (res && res.reason === "unavailable") {
+            toast("이 기기에서는 음성 인식을 사용할 수 없어요.");
           }
         }
       } catch (e) {
@@ -330,19 +365,42 @@
     });
 
     $("refreshLogBtn").addEventListener("click", refreshLog);
+    if (isNative && typeof native.addListener === "function") {
+      native.addListener("voiceState", renderVoiceState);
+    }
+  }
+
+  function renderVoiceState(data) {
+    const box = $("voiceLive");
+    if (!box || !data) return;
+    if (data.type === "stopped") {
+      box.classList.add("hidden");
+      return;
+    }
+    const original = (data.original || "").trim();
+    const translated = (data.translated || "").trim();
+    if (!original && !translated) return;
+    box.classList.remove("hidden");
+    const nodes = [];
+    if (translated) nodes.push(h("div", "translated", translated));
+    if (original) nodes.push(h("div", "meta", original));
+    if (data.error) nodes.push(h("div", "meta", data.error));
+    box.replaceChildren(...nodes);
   }
 
   async function refreshLog() {
     const box = $("translationLog");
     if (!isNative) {
-      box.replaceChildren(h("p", "muted", "웹 미리보기에서는 기록이 없어요. Android 앱에서 접근성 서비스를 켜면 감지된 대화가 여기에 쌓여요."));
+      box.replaceChildren(h("p", "muted", "웹 미리보기에서는 기록이 없어요. 앱에서 감지되거나 음성 통역된 대화가 여기에 쌓여요."));
       return;
     }
     try {
       const res = await native.getLog();
       const entries = (res && res.entries) || [];
       if (!entries.length) {
-        box.replaceChildren(h("p", "muted", "아직 감지된 대화가 없어요. 접근성 서비스를 켜고 카톡·라인·디스코드에서 대화해 보세요."));
+        box.replaceChildren(h("p", "muted", isIOS
+          ? "아직 기록이 없어요. 음성 통역을 사용하면 인식된 대화가 여기에 쌓여요."
+          : "아직 감지된 대화가 없어요. 접근성 서비스를 켜고 카톡·라인·디스코드에서 대화해 보세요."));
         return;
       }
       const recent = entries.slice(-20).reverse();
@@ -373,7 +431,9 @@
       "com.samsung.android.messaging": "문자",
       "com.microsoft.teams": "팀즈",
       "com.Slack": "슬랙",
-      "com.nhn.android.band": "밴드"
+      "com.nhn.android.band": "밴드",
+      "voice": "음성 통역",
+      "share": "공유한 문장"
     };
     return map[pkg] || pkg || "SNS";
   }
@@ -500,8 +560,8 @@
     try {
       const res = await native.getLog();
       const entries = (res && res.entries) || [];
-      if (!entries.length) {
-        toast("감지된 대화가 없어요. 접근성 서비스를 켜고 대화한 뒤 다시 시도해 주세요.");
+      if (entries.length === 0) {
+        toast(isIOS ? "감지된 대화가 없어요. 음성 통역을 사용한 뒤 다시 시도해 주세요." : "감지된 대화가 없어요. 접근성 서비스를 켜고 대화한 뒤 다시 시도해 주세요.");
         return;
       }
       const messages = entries.map((e) => ({ fromMe: !!e.fromMe, text: e.text, at: e.t }));
@@ -547,7 +607,7 @@
   function bindMisc() {
     $("clearLogBtn").addEventListener("click", async () => {
       if (!isNative) {
-        toast("Android 앱에서만 기록을 지울 수 있어요.");
+        toast("MySocial 앱에서만 기록을 지울 수 있어요.");
         return;
       }
       try {
@@ -579,6 +639,13 @@
 
   // ---------- init ----------
   async function init() {
+    if (!isNative && "serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+      try {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      } catch (e) {
+        // pwa shell is optional
+      }
+    }
     populateLanguageSelects();
     await loadSettings();
     bindSettingsUI();

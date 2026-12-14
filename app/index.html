@@ -4,7 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MySocial">
+<meta name="mobile-web-app-capable" content="yes">
 <title>MySocial — SNS 동시통역 어시스턴트</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="./icons/icon-192.png">
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -60,7 +67,8 @@
         </div>
         <p class="muted">디스코드·카톡 보이스 통화를 스피커폰으로 들으면서 시작하면, 상대 목소리를 인식해 내 언어로 번역하고 플로팅 창에 보여줘요.</p>
         <button class="btn primary" id="voiceBtn" type="button" disabled>음성 통역 시작</button>
-        <p class="hint" id="voiceHint">Android 앱에서 마이크·오버레이 권한과 함께 동작해요.</p>
+        <p class="hint" id="voiceHint">MySocial 앱에서 마이크 권한과 함께 동작해요.</p>
+        <div id="voiceLive" class="result hidden" aria-live="polite"></div>
       </div>
 
       <div class="card">

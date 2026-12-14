@@ -1,6 +1,26 @@
 (function () {
   "use strict";
 
+  const ua = navigator.userAgent || "";
+  const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+
+  const cta = document.getElementById("cta");
+  if (cta) {
+    cta.classList.add(isIOS ? "platform-ios" : isAndroid ? "platform-android" : "platform-web");
+  }
+
+  const note = document.getElementById("platformNote");
+  if (note) {
+    if (isIOS) {
+      note.textContent = "iPhone에서는 APK가 문서로 보여요. “앱으로 열기” → 공유 → 홈 화면에 추가를 누르면 앱처럼 설치되고, 네이티브 앱은 IPA를 사이드로드해서 설치해요.";
+    } else if (isAndroid) {
+      note.textContent = "Chrome에서 다운로드하면 설치 화면이 바로 열려요. 카카오톡·인스타그램 인앱 브라우저에서 문서로 열리면 Chrome으로 다시 열어 주세요.";
+    } else {
+      note.textContent = "Android는 APK, iPhone은 홈 화면 추가 또는 IPA 사이드로드로 설치해요.";
+    }
+  }
+
   const metaEl = document.getElementById("apkMeta");
   if (!metaEl) return;
 

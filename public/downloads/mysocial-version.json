@@ -1,9 +1,9 @@
 {
-  "versionCode": 8,
-  "versionName": "5.0.0",
+  "versionCode": 9,
+  "versionName": "5.1.0",
   "url": "/downloads/mysocial.apk",
-  "sha256": "d0412071b2d06256027995bb05f2cc2c462d98af12e94d68e07ab235ce357140",
-  "size": 30958555,
-  "notes": "SNS 실시간 통역(카톡·라인·디스코드 등), 음성 통화 통역, 보내기 전 톤 경고, 관계 온도계",
-  "publishedAt": "2026-12-14T12:18:49.797Z"
+  "sha256": "b0b2a26fda8ee86080edeb9a5e1dafca45b27680096af0cdb040ab7d36043f2d",
+  "size": 30980071,
+  "notes": "iOS 추가, 안드로이드 다운로드 설치 개선, PWA 홈 화면 추가, 보안·번역 안정화",
+  "publishedAt": "2026-12-14T12:25:45.665Z"
 }

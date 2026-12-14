@@ -35,6 +35,7 @@ test("다운로드 껍데기 서버", async (t) => {
     const html = await res.text();
     assert.match(html, /MySocial/);
     assert.match(html, /mysocial\.apk/);
+    assert.match(html, /releases\/download\/ios-latest\/mysocial\.ipa/);
     assert.equal(res.headers.get("x-content-type-options"), "nosniff");
   });
 
@@ -43,9 +44,15 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.equal(res.status, 200);
     const html = await res.text();
     assert.match(html, /core\/tone\.js/);
+    assert.match(html, /manifest\.webmanifest/);
     const js = await fetch(`${base}/app/core/tone.js`);
     assert.equal(js.status, 200);
     assert.match(js.headers.get("content-type"), /javascript/);
+    const manifest = await fetch(`${base}/app/manifest.webmanifest`);
+    assert.equal(manifest.status, 200);
+    assert.match(manifest.headers.get("content-type"), /manifest\+json/);
+    const sw = await fetch(`${base}/app/sw.js`);
+    assert.equal(sw.status, 200);
   });
 
   await t.test("경로 traversal을 막는다", async () => {

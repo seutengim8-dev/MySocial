@@ -10,7 +10,7 @@ const APP_DIR = path.join(ROOT, "app");
 const PORT = Number(process.env.PORT) || 3000;
 
 const APP_ID = "mysocial-assistant";
-const APP_VERSION = "5.0.0";
+const APP_VERSION = "5.1.0";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -23,6 +23,8 @@ const MIME = {
   ".ico": "image/x-icon",
   ".webmanifest": "application/manifest+json; charset=utf-8",
   ".apk": "application/vnd.android.package-archive",
+  ".ipa": "application/octet-stream",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
   ".txt": "text/plain; charset=utf-8"
 };
 
@@ -71,6 +73,7 @@ function sendFile(req, res, filePath) {
   }
   const ext = path.extname(filePath).toLowerCase();
   const isApk = ext === ".apk";
+  const isIpa = ext === ".ipa";
   const etag = `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
   if (req.headers["if-none-match"] === etag) {
     res.writeHead(304, { ETag: etag, "Cache-Control": isApk ? "public, max-age=60" : "no-cache" });
@@ -86,6 +89,7 @@ function sendFile(req, res, filePath) {
     "Cache-Control": isApk ? "public, max-age=60" : "no-cache"
   };
   if (isApk) headers["Content-Disposition"] = 'attachment; filename="mysocial.apk"';
+  if (isIpa) headers["Content-Disposition"] = 'attachment; filename="mysocial.ipa"';
   res.writeHead(200, headers);
   if (req.method === "HEAD") {
     res.end();

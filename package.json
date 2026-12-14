@@ -1,6 +1,6 @@
 {
   "name": "mysocial-assistant",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "private": true,
   "description": "모든 SNS에서 통하는 동시통역·톤 경고·관계 온도계 어시스턴트",
   "scripts": {
@@ -8,7 +8,8 @@
     "test": "node --test",
     "check:syntax": "node scripts/check-syntax.js",
     "apk:meta": "node scripts/apk-version.js",
-    "cap:sync": "cap sync android"
+    "cap:sync": "cap sync android",
+    "cap:sync:ios": "cap sync ios"
   },
   "engines": {
     "node": ">=24.12.0"
@@ -16,6 +17,7 @@
   "devDependencies": {
     "@capacitor/android": "^6.2.1",
     "@capacitor/cli": "^6.2.1",
-    "@capacitor/core": "^6.2.1"
+    "@capacitor/core": "^6.2.1",
+    "@capacitor/ios": "^6.2.4"
   }
 }

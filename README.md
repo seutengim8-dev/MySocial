@@ -14,8 +14,19 @@ SNS 앱이 아니라, **모든 SNS를 더 잘 쓰도록 도와주는 앱**이야
 - `server.js` — 의존성 없는 Node 정적 서버. 웹은 다운로드 껍데기(`public/`)만 제공하고 `/api/health`, `/api/app-version`을 응답한다.
 - `app/` — Capacitor 앱 UI + 핵심 엔진(`app/core/*.js`: 언어 감지, 톤 분석, 관계 온도계). 브라우저에서는 `http://localhost:3000/app/`로 미리 볼 수 있다.
 - `android/` — Capacitor Android 프로젝트. 접근성 서비스(채팅 감지·번역), 플로팅 오버레이, 음성 통역 서비스, ML Kit 번역 플러그인 포함.
+- `ios/` — Capacitor iOS 프로젝트. `SnsAssistant` 플러그인(ML Kit Translate, SFSpeechRecognizer+AVSpeechSynthesizer 음성 통역), 공유 시트 확장(`ios/App/ShareExtension`, `mysocial://share` URL 스킴).
 - `public/` — 랜딩/다운로드 페이지와 `downloads/mysocial.apk`, 버전 메타.
 - `tests/` — Node 내장 테스트.
+
+## iOS 앱
+
+iOS는 다른 앱 화면을 읽거나 전역 오버레이를 띄울 수 없어서 지원 범위가 다르다.
+
+- 앱 안에서: 문장 통역(온디바이스 ML Kit), 음성 통역(마이크·음성 인식·TTS, 통화 시 스피커폰), 톤 경고, 관계 온도계. 음성 통역으로 인식된 문장은 기록에 쌓여 관계 온도계에 쓰인다.
+- 공유 시트: 다른 앱에서 문장을 공유 → `MySocial` 선택 → `mysocial://share?text=...`로 앱을 열어 톤 검사를 바로 실행.
+- 배포: Apple Developer 계정(유료) 없이 쓰도록 GitHub Actions(macOS)에서 **unsigned IPA**를 빌드해 GitHub Release `ios-latest`에 올린다. 사용자는 Sideloadly/AltStore 등에 무료 Apple ID로 사이드로드해 설치한다. (IPA 파일은 iOS에서 문서로 표시되며, 설치 앱이 필요하다.)
+- 설치 없이 바로 쓰려면 `/app/`을 Safari에서 열고 **공유 → 홈 화면에 추가**(PWA)하면 앱처럼 사용할 수 있다(톤·온도계·기록은 동작, 온디바이스 번역은 네이티브 앱에서만).
+- 로컬 빌드는 macOS + Xcode + CocoaPods 필요: `npx cap sync ios && cd ios/App && pod install && open App.xcworkspace`.
 
 ## 실행
 
@@ -40,4 +51,6 @@ JAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-17..." ANDROID_HOME="C:/Users/Y
 ## 배포
 
 - Render Free 한 대, `main` 푸시 시 자동 배포 (`render.yaml`).
+- iOS IPA: `.github/workflows/build-ios.yml`이 macOS 러너에서 빌드 후 Release `ios-latest`에 `mysocial.ipa` 업로드.
 - 상태 확인: `GET /api/health`
+- Android 다운로드가 문서로 열리면 Chrome 등 브라우저에서 열기(인앱 브라우저 제한). iPhone에서는 APK 대신 홈 화면 추가 또는 IPA 사이드로드 사용.
