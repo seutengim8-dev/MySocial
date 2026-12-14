@@ -172,6 +172,7 @@ const { pool, db, keys, save, initStorage, flushAll, reload } = require("./db");
 const { createMessageStore } = require("./lib/message-store");
 const { createMailer } = require("./lib/mailer");
 const trustedDevices = require("./lib/trusted-devices");
+const { idleReleaseMs, shouldReleaseIdle } = require("./lib/writer-lease");
 const { createTurnstile } = require("./lib/turnstile");
 const messages = createMessageStore({ pool, db, save });
 const otpAttempts = createOtpAttempts({ pool });
@@ -181,7 +182,12 @@ const signupPow = createPow({ difficulty: 18 });
 let writerReady = !pool,
   leaseClient = null,
   leaseRetry = null,
+  leaseAttempt = null,
   writerCleaned = false;
+// 유휴 시 쓰기 잠금을 놓아 서버리스 DB가 잠들 수 있게 한다. 요청이 오면 그 자리에서 다시 잡는다.
+let lastApiActivity = Date.now(),
+  leaseDetach = () => {};
+const WRITER_IDLE_RELEASE_MS = idleReleaseMs(process.env.WRITER_IDLE_RELEASE_MS);
 // 쓰기 인스턴스는 한 번에 하나만. 두 서버가 각자 메모리로 같은 행을 덮어쓰는 것을 막는다.
 // 새 인스턴스는 health 200으로 대기하다가, 이전 인스턴스가 내려가 잠금을 놓으면 이어받는다.
 async function cleanupDeletedMedia() {
@@ -220,6 +226,7 @@ async function acquireWriterLease() {
     leaseClient = c;
     // 잠금 연결이 끊기면 잠금도 풀린다. 프로세스를 죽이는 대신 요청을 잠시 막고 다시 잡는다.
     const leaseLost = (e) => {
+      leaseDetach();
       if (!writerReady) return;
       writerReady = false;
       leaseClient = null;
@@ -233,8 +240,13 @@ async function acquireWriterLease() {
           acquireWriterLease();
         }, 1000);
     };
+    const leaseEnded = () => leaseLost();
+    leaseDetach = () => {
+      c.removeListener("error", leaseLost);
+      c.removeListener("end", leaseEnded);
+    };
     c.on("error", leaseLost);
-    c.on("end", () => leaseLost());
+    c.on("end", leaseEnded);
     writerReady = true;
     console.log("쓰기 잠금 획득: 이 인스턴스가 요청을 처리해.");
     cleanupDeletedMedia();
@@ -247,6 +259,49 @@ async function acquireWriterLease() {
       }, 2000);
   }
 }
+// 요청 시점에 잠금이 없으면(유휴 해제 후) 그 자리에서 다시 잡는다. 동시 요청은 한 번의 시도만 공유한다.
+async function ensureWriter() {
+  if (writerReady || !pool) return writerReady;
+  if (!leaseAttempt)
+    leaseAttempt = acquireWriterLease()
+      .catch(() => {})
+      .finally(() => {
+        leaseAttempt = null;
+      });
+  await leaseAttempt;
+  return writerReady;
+}
+// 오래 요청이 없으면 잠금 연결을 놓는다. Neon 같은 서버리스 DB는 연결이 없어야 scale-to-zero가 동작한다.
+function releaseIdleWriterLease() {
+  const c = leaseClient;
+  if (!c) return;
+  leaseDetach();
+  leaseClient = null;
+  writerReady = false;
+  c.query("SELECT pg_advisory_unlock($1)", [7731002])
+    .then(() => c.release())
+    .catch(() => {
+      try {
+        c.release(true);
+      } catch {}
+    });
+  console.log("유휴 상태라 쓰기 잠금을 놓았어. 다음 요청 때 다시 잡아.");
+}
+if (WRITER_IDLE_RELEASE_MS > 0)
+  setInterval(
+    () => {
+      if (
+        shouldReleaseIdle({
+          now: Date.now(),
+          lastActivity: lastApiActivity,
+          idleMs: WRITER_IDLE_RELEASE_MS,
+          leaseHeld: !!leaseClient,
+        })
+      )
+        releaseIdleWriterLease();
+    },
+    Math.min(60000, Math.max(5000, WRITER_IDLE_RELEASE_MS)),
+  ).unref();
 const { buildIceServers } = require("./lib/rtc-config");
 const DUMMY_HASH = bcrypt.hashSync("timing-equalizer-not-a-real-password", 12);
 const id = () => crypto.randomUUID(),
@@ -355,6 +410,19 @@ app.use(
 );
 app.use("/api", (q, s, n) => {
   s.set("Cache-Control", "no-store");
+  n();
+});
+// 요청이 들어오면 마지막 활동 시각을 갱신하고, 유휴로 놓았던 쓰기 잠금을 그 자리에서 다시 잡는다.
+app.use((q, s, n) => {
+  if (q.path !== "/api/health") lastApiActivity = Date.now();
+  n();
+});
+app.use(async (q, s, n) => {
+  if (pool && !writerReady && q.path !== "/api/health") {
+    try {
+      await ensureWriter();
+    } catch {}
+  }
   n();
 });
 // 쓰기 잠금을 넘겨받기 전에는 인증·데이터 요청을 막되 공개 앱 셸은 제공한다.
@@ -2095,10 +2163,13 @@ const canPush = (uid) =>
   );
 // 푸시를 받을 기기가 없는 알람은 10분만 기다렸다가 정리하고, 매일 반복 알람은 다음 날로 넘긴다.
 setInterval(async () => {
-  if (!writerReady || alarmDispatchBusy) return;
+  if (alarmDispatchBusy) return;
   alarmDispatchBusy = true;
   try {
     const t = Date.now();
+    // 유휴로 잠금을 놓았어도 알람은 계속 울려야 한다. 처리할 알람이 있으면 잠금부터 다시 잡는다.
+    if (db.alarms.some((a) => new Date(a.fireAt).getTime() <= t) && pool && !writerReady && !(await ensureWriter()))
+      return;
     let changed = false;
     for (const a of [...db.alarms]) {
       const due = new Date(a.fireAt).getTime();
@@ -2188,7 +2259,10 @@ for (const sig of ["SIGTERM", "SIGINT"])
       await flushAll();
       writerReady = false;
       if (leaseRetry) clearTimeout(leaseRetry);
-      if (leaseClient) await leaseClient.end();
+      if (leaseClient) {
+        leaseDetach();
+        await leaseClient.end();
+      }
     } catch (e) {
       console.error("종료 전 저장 실패:", e.message);
     }
