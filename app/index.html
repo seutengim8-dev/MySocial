@@ -161,6 +161,7 @@
           <button class="btn ghost small" data-action="appSettings" type="button">열기</button>
         </div>
         <p class="hint hidden" id="restrictedHint"></p>
+        <button class="btn ghost small hidden" id="restrictedSettingsBtn" data-action="appSettings" type="button">앱 정보 열기 → ⋮ 제한된 설정 허용</button>
       </div>
 
       <div class="card" id="installHelpCard">
@@ -172,7 +173,7 @@
             <li><b>"무시하고 설치" 후에도 창이 다시 뜨면</b>: 접근성 서비스를 쓰는 앱이라 Play Protect가 계속 차단해요. <b>Play 스토어 → 프로필 → Play 프로텍트 → ⚙ → Play 프로텍트로 앱 검사 끄기</b> → APK 다시 열어 설치 → 설치 후 다시 켜기.</li>
             <li><b>삼성 자동 차단</b>: 설정 → 보안 및 개인정보 보호 → <b>자동 차단</b>을 잠시 끄고 설치한 뒤 다시 켜요.</li>
             <li><b>"출처를 알 수 없는 앱"</b>: 설정 → 애플리케이션 → 특별한 접근 → <b>출처를 알 수 없는 앱 설치</b> → Chrome(또는 파일을 연 앱) 허용.</li>
-            <li><b>접근성 서비스가 안 켜질 때</b> (Android 13 이상): 설정 → 애플리케이션 → <b>MySocial</b> → 우측 상단 ⋮ → <b>제한된 설정 허용</b> 후 다시 켜요.</li>
+            <li><b>접근성 서비스가 안 켜질 때</b> (Android 13 이상): ① 설정 → 접근성 → MySocial을 <b>한 번 켜 봐</b> "제한된 설정" 창이 뜨면 <b>확인</b> ② 앱 아이콘 길게 → <b>앱 정보</b> → 우측 상단 ⋮ → <b>제한된 설정 허용</b> → 지문/PIN 확인 ③ 접근성으로 돌아가 <b>켜기</b> → <b>허용</b>. 이미 켜져 있다면 <b>껐다가 다시 켜기</b>.</li>
             <li>Play 프로텍트를 끌 수 없으면 <b>PWA 설치</b>(/app/)를 쓰면 차단 없이 동작해요.</li>
           </ol>
         </details>
@@ -206,7 +207,7 @@
         <h2>데이터</h2>
         <p class="muted">대화 기록은 이 기기에만 저장되고 서버로 전송되지 않아요.</p>
         <button class="btn ghost" id="clearLogBtn" type="button">감지된 대화 기록 지우기</button>
-        <p class="hint" id="appVersion">MySocial 5.2.0</p>
+        <p class="hint" id="appVersion">MySocial 5.2.1</p>
         <p class="hint">번역과 분석은 기기에서 처리되고, 대화 기록은 이 기기에만 저장됩니다.</p>
       </div>
     </section>

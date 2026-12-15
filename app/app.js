@@ -230,6 +230,9 @@
   // ---------- native status / permissions ----------
   function renderStatus(status) {
     const accessOk = !!(status && status.accessibility);
+    const hasBoundInfo = !!(status && typeof status.accessibilityBound === "boolean");
+    const accessBlocked = accessOk && hasBoundInfo && !status.accessibilityBound;
+    const accessReady = accessOk && !accessBlocked;
     const overlayOk = !!(status && status.overlay);
     const micOk = isNative ? !!(status && status.mic) : !!state.webMic;
     const notifOk = isNative
@@ -239,28 +242,34 @@
     const accessBadge = $("accessBadge");
     accessBadge.textContent = !isNative
       ? isStandalone() ? "설치된 앱" : "웹·PC 앱"
-      : isIOS ? "공유·입력" : accessOk ? "켜짐" : "꺼짐";
-    accessBadge.className = "badge " + (!isNative ? "ok" : isIOS || accessOk ? "ok" : "warn");
+      : isIOS ? "공유·입력" : accessBlocked ? "차단됨" : accessOk ? "켜짐" : "꺼짐";
+    accessBadge.className = "badge " + (!isNative ? "ok" : isIOS || accessReady ? "ok" : accessBlocked ? "danger" : "warn");
 
     $("accessHint").textContent = !isNative
       ? "웹·PC 앱에서는 문장 통역(브라우저 내장 번역), 음성 통역, 톤 검사, 관계 온도계를 사용할 수 있어요. 다른 앱 메시지 자동 감지는 Android 앱에서 동작해요."
       : isIOS
         ? "iOS는 다른 앱 화면을 직접 읽을 수 없어요. 문장 통역·음성 통역·공유 시트(톤 검사)로 모든 SNS를 도와줘요."
-        : accessOk
-          ? "접근성 서비스가 켜져 있어요. 지원 앱에서 외국어 메시지를 감지하면 번역 창이 떠요."
-          : "접근성 서비스를 켜야 다른 SNS의 메시지를 감지할 수 있어요.";
+        : accessBlocked
+          ? "설정에는 켜져 있지만 Android가 실제 동작을 막고 있어요. [앱 정보 열기] → 우측 상단 ⋮ → 제한된 설정 허용 후 접근성 서비스를 껐다 다시 켜 주세요."
+          : accessOk
+            ? "접근성 서비스가 켜져 있어요. 지원 앱에서 외국어 메시지를 감지하면 번역 창이 떠요."
+            : "접근성 서비스를 켜야 다른 SNS의 메시지를 감지할 수 있어요.";
 
-    setRow("stAccess", accessOk, !isNative ? "앱 전용" : isIOS ? "미지원" : null);
+    setRow("stAccess", accessReady, !isNative ? "앱 전용" : isIOS ? "미지원" : null);
     setRow("stOverlay", overlayOk, !isNative ? "앱 전용" : isIOS ? "미지원" : null);
     setRow("stMic", micOk);
     setRow("stNotif", notifOk, !isNative ? "앱 전용" : null);
     const restrictedHint = $("restrictedHint");
+    const restrictedBtn = $("restrictedSettingsBtn");
     if (restrictedHint) {
-      const showRestricted = isNative && isAndroid && !accessOk;
+      const showRestricted = isNative && isAndroid && !accessReady;
       restrictedHint.classList.toggle("hidden", !showRestricted);
       restrictedHint.textContent = showRestricted
-        ? "Android 13 이상에서 접근성 서비스가 켜지지 않으면: 설정 → 애플리케이션 → MySocial → 우측 상단 ⋮ → 제한된 설정 허용을 누른 뒤 다시 켜 주세요."
+        ? accessBlocked
+          ? "켜짐으로 보여도 실제로는 Android 제한된 설정에 막혀 있어요. [앱 정보 열기] → 우측 상단 ⋮ → 제한된 설정 허용(지문/PIN) → 접근성에서 MySocial을 껐다가 다시 켜세요."
+          : "켜지지 않거나 설정이 제한되면: 먼저 접근성에서 MySocial을 한 번 켜 봐 '제한된 설정' 창이 뜨게 한 뒤 확인 → [앱 정보 열기] → 우측 상단 ⋮ → 제한된 설정 허용(지문/PIN) → 접근성에서 다시 켜세요."
         : "";
+      if (restrictedBtn) restrictedBtn.classList.toggle("hidden", !showRestricted);
     }
 
     const voiceBtn = $("voiceBtn");
@@ -325,12 +334,15 @@
     $("envBadge").textContent = isIOS ? "iOS" : isAndroid ? "Android" : platform;
     try {
       state.status = await native.getStatus();
+      if (isAndroid && state.status.accessibility && state.status.accessibilityBound === false) {
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        state.status = await native.getStatus();
+      }
       renderStatus(state.status);
     } catch (e) {
       // keep UI usable even if the bridge is momentarily unavailable
     }
   }
-
   async function handleAction(action) {
     if (!isNative) {
       if (action === "accessibility") toast("다른 앱 메시지 자동 감지는 Android 앱에서 동작해요.");

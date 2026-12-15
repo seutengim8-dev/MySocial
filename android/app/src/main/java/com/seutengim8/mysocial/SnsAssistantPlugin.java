@@ -46,6 +46,7 @@ public class SnsAssistantPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("native", true);
         ret.put("accessibility", isAccessibilityEnabled(ctx));
+        ret.put("accessibilityBound", SnsAccessibilityService.isConnected());
         ret.put("overlay", Settings.canDrawOverlays(ctx));
         ret.put("mic", getPermissionState("microphone") == PermissionState.GRANTED);
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);

@@ -58,11 +58,14 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(html, /id="liveThermoValue"/);
     assert.match(html, /id="installHelpCard"/);
     assert.match(html, /id="restrictedHint"/);
+    assert.match(html, /id="restrictedSettingsBtn"/);
     assert.match(html, /제한된 설정 허용/);
     assert.match(html, /Play 프로텍트로 앱 검사/);
     const appJs = await fetch(`${base}/app/app.js`);
     assert.equal(appJs.status, 200);
-    assert.match(await appJs.text(), /renderLiveThermo/);
+    const appJsText = await appJs.text();
+    assert.match(appJsText, /renderLiveThermo/);
+    assert.match(appJsText, /accessibilityBound/);
     const wt = await fetch(`${base}/app/core/web-translate.js`);
     assert.equal(wt.status, 200);
     const js = await fetch(`${base}/app/core/tone.js`);

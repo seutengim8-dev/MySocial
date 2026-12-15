@@ -1,9 +1,9 @@
 {
-  "versionCode": 10,
-  "versionName": "5.2.0",
+  "versionCode": 11,
+  "versionName": "5.2.1",
   "url": "/downloads/mysocial.apk",
-  "sha256": "a3ebdf2eeb6be85ccffe74a18b292bdf21b6d0d6dc38cc5ef8b93dd940e5c2b9",
-  "size": 30984560,
-  "notes": "실시간 관계 온도·톤 경고(Android 플로팅 배지·입력 중 톤 검사), 앱 내 실시간 관계 온도 카드",
-  "publishedAt": "2026-12-14T12:38:09.041Z"
+  "sha256": "21bd714abd973993f960fae838888376e2a271753f8d6457f945915d7b777eea",
+  "size": 31066639,
+  "notes": "접근성 서비스 바인딩 수정(exported=true), 제한된 설정 차단 상태 감지·앱 정보 바로가기, 실시간 관계 온도 카드 포함",
+  "publishedAt": "2026-12-15T03:31:03.479Z"
 }

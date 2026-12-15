@@ -1,6 +1,7 @@
 package com.seutengim8.mysocial;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.Intent;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 public class SnsAccessibilityService extends AccessibilityService {
+    private static volatile boolean connected = false;
     private static final long DEBOUNCE_MS = 320;
     private static final int SEEN_CAP = 300;
     private static final long SEEN_TTL_MS = 60_000;
@@ -36,9 +38,14 @@ public class SnsAccessibilityService extends AccessibilityService {
         }
     };
 
+    public static boolean isConnected() {
+        return connected;
+    }
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        connected = true;
         scanScheduled = false;
     }
 
@@ -60,7 +67,14 @@ public class SnsAccessibilityService extends AccessibilityService {
     }
 
     @Override
+    public boolean onUnbind(Intent intent) {
+        connected = false;
+        return super.onUnbind(intent);
+    }
+
+    @Override
     public void onDestroy() {
+        connected = false;
         handler.removeCallbacks(scanRunnable);
         SnsOverlayService.hide(this);
         super.onDestroy();
