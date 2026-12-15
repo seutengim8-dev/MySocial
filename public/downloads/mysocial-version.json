@@ -1,9 +1,9 @@
 {
-  "versionCode": 14,
-  "versionName": "5.2.4",
+  "versionCode": 15,
+  "versionName": "5.2.5",
   "url": "/downloads/mysocial.apk",
-  "sha256": "2ea9a72d38e81a81e53f93c5756d7030d791f455e984e331b7a836cbc8762173",
+  "sha256": "43268544473f538e2c6dbb6f26ae64c2f7ccf4aeb2e0a1821a2f1a555db3eabc",
   "size": 31074831,
-  "notes": "전체 번역을 플로팅 카드 대신 화면 원문 자리에 바로 덮어 표시(화면을 가리지 않음)",
-  "publishedAt": "2026-12-15T04:31:07.298Z"
+  "notes": "전체 번역 표시를 원래 말풍선과 같은 색·모양으로 맞춰 타 앱 내용이 번역된 것처럼 표시",
+  "publishedAt": "2026-12-15T04:50:44.229Z"
 }

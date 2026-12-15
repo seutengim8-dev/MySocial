@@ -2,14 +2,20 @@ package com.seutengim8.mysocial;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.ColorSpace;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.HardwareBuffer;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.TypedValue;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
@@ -19,6 +25,7 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -35,6 +42,9 @@ public class SnsAccessibilityService extends AccessibilityService {
     private static final long SEEN_TTL_MS = 60_000;
     private static final int MAX_NODES = 150;
     private static final int TRANSLATION_CACHE_CAP = 300;
+    private static final int DEFAULT_INLINE_BG = 0xFF14131F;
+    private static final int DEFAULT_INLINE_TEXT = 0xFFFFFFFF;
+    private static final long SCREENSHOT_MIN_INTERVAL_MS = 350;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final LinkedHashMap<String, Long> seen = new LinkedHashMap<String, Long>(64, 0.75f, true) {
@@ -57,6 +67,41 @@ public class SnsAccessibilityService extends AccessibilityService {
     };
     private final Set<String> inFlight = new HashSet<>();
     private final LinkedHashMap<String, InlineEntry> inlineEntries = new LinkedHashMap<>();
+    private final LinkedHashMap<String, int[]> styleCache = new LinkedHashMap<String, int[]>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, int[]> eldest) {
+            return size() > TRANSLATION_CACHE_CAP;
+        }
+    };
+    private Bitmap lastShot;
+    private long lastShotAt = 0L;
+    private boolean shotPending = false;
+    private final Runnable styleRefreshRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!shotPending) return;
+            captureStyles();
+        }
+    };
+    private final Runnable shotTimeoutRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!shotPending) return;
+            shotPending = false;
+            applyFallbackStyles();
+            renderInline();
+        }
+    };
+
+    private void applyFallbackStyles() {
+        for (InlineEntry e : inlineEntries.values()) {
+            if (!e.styled) {
+                e.bgColor = DEFAULT_INLINE_BG;
+                e.textColor = DEFAULT_INLINE_TEXT;
+                e.styled = true;
+            }
+        }
+    }
     private String inlinePkg = "";
     private boolean inlineShown = false;
     private String inlineSignature = "";
@@ -74,6 +119,10 @@ public class SnsAccessibilityService extends AccessibilityService {
         final String key;
         final Rect bounds = new Rect();
         String translation;
+        String styleKey;
+        int bgColor = DEFAULT_INLINE_BG;
+        int textColor = DEFAULT_INLINE_TEXT;
+        boolean styled = false;
 
         InlineEntry(String key) {
             this.key = key;
@@ -190,6 +239,9 @@ public class SnsAccessibilityService extends AccessibilityService {
     }
 
     private void clearInline() {
+        handler.removeCallbacks(styleRefreshRunnable);
+        handler.removeCallbacks(shotTimeoutRunnable);
+        shotPending = false;
         if (inlineEntries.isEmpty() && inlinePkg.isEmpty() && !inlineShown) return;
         inlineEntries.clear();
         inlinePkg = "";
@@ -231,29 +283,34 @@ public class SnsAccessibilityService extends AccessibilityService {
         }
     }
 
+    private GradientDrawable inlineBg(int color) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(18));
+        return bg;
+    }
+
     private TextView createInlineView() {
         TextView tv = new TextView(this);
-        tv.setTextColor(0xFFFFFFFF);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setGravity(Gravity.CENTER_VERTICAL);
+        tv.setTextColor(DEFAULT_INLINE_TEXT);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tv.setTypeface(Typeface.DEFAULT);
+        tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         tv.setMaxLines(3);
         tv.setEllipsize(TextUtils.TruncateAt.END);
         tv.setPadding(dp(6), dp(2), dp(6), dp(2));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF14131F);
-        bg.setCornerRadius(dp(9));
-        bg.setStroke(dp(1), 0xFF6C5CE7);
-        tv.setBackground(bg);
-        tv.setElevation(dp(3));
+        tv.setBackground(inlineBg(DEFAULT_INLINE_BG));
         return tv;
     }
 
-    private void applyInline(ArrayList<String> keys, ArrayList<String> texts, int[] bounds) {
+    private void applyInline(ArrayList<String> keys, ArrayList<String> texts,
+                             ArrayList<Integer> bgColors, ArrayList<Integer> textColors, int[] bounds) {
         ensureInlineLayer();
         if (inlineLayer == null) return;
         int n = keys == null || texts == null || bounds == null ? 0 : keys.size();
-        if (n == 0 || texts.size() < n || bounds.length < n * 4) {
+        if (n == 0 || texts.size() < n || bounds.length < n * 4
+                || bgColors == null || bgColors.size() < n
+                || textColors == null || textColors.size() < n) {
             clearInlineViews();
             return;
         }
@@ -284,6 +341,8 @@ public class SnsAccessibilityService extends AccessibilityService {
                 inlineViews.put(key, tv);
             }
             tv.setText(texts.get(i));
+            tv.setTextColor(textColors.get(i));
+            tv.setBackground(inlineBg(bgColors.get(i)));
             int rawLeft = bounds[i * 4];
             int rawTop = bounds[i * 4 + 1];
             int rawRight = bounds[i * 4 + 2];
@@ -292,7 +351,7 @@ public class SnsAccessibilityService extends AccessibilityService {
             int top = Math.max(0, rawTop - origin[1]);
             int origW = Math.max(dp(32), rawRight - rawLeft);
             int maxW = Math.max(dp(48), screenW - left - dp(2));
-            int width = Math.min(Math.max(origW + dp(10), dp(48)), maxW);
+            int width = Math.min(origW, maxW);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT);
             lp.leftMargin = left;
             lp.topMargin = Math.min(top, Math.max(0, screenH - dp(24)));
@@ -347,7 +406,11 @@ public class SnsAccessibilityService extends AccessibilityService {
             lastPartnerLang = partnerLang;
             translatedSeen.clear();
             translationCache.clear();
+            styleCache.clear();
             inFlight.clear();
+            handler.removeCallbacks(styleRefreshRunnable);
+            handler.removeCallbacks(shotTimeoutRunnable);
+            shotPending = false;
             inlineEntries.clear();
             inlinePkg = "";
             hideInlineVisual();
@@ -398,6 +461,15 @@ public class SnsAccessibilityService extends AccessibilityService {
                 InlineEntry entry = inlineEntries.get(cacheKey);
                 if (entry == null) {
                     entry = new InlineEntry(cacheKey);
+                    entry.styleKey = pkg + "|" + (fromMe ? "1" : "0") + "|" + cacheKey;
+                    int[] cachedStyle = styleCache.get(entry.styleKey);
+                    if (cachedStyle != null) {
+                        entry.bgColor = cachedStyle[0];
+                        entry.textColor = cachedStyle[1];
+                        entry.styled = true;
+                    } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                        entry.styled = true;
+                    }
                     inlineEntries.put(cacheKey, entry);
                 }
                 entry.bounds.set(bounds);
@@ -420,6 +492,7 @@ public class SnsAccessibilityService extends AccessibilityService {
                     if (e != null) e.translation = clean;
                     if (AssistantPrefs.translateAll(SnsAccessibilityService.this) && finalPkg.equals(inlinePkg)) {
                         renderInline();
+                        refreshStyles();
                     }
                 });
             } else {
@@ -440,6 +513,7 @@ public class SnsAccessibilityService extends AccessibilityService {
         if (translateAll) {
             inlineEntries.keySet().retainAll(present);
             renderInline();
+            refreshStyles();
         }
 
         if (added) {
@@ -457,14 +531,19 @@ public class SnsAccessibilityService extends AccessibilityService {
         int screenH = getResources().getDisplayMetrics().heightPixels;
         ArrayList<String> keys = new ArrayList<>();
         ArrayList<String> texts = new ArrayList<>();
+        ArrayList<Integer> bgColors = new ArrayList<>();
+        ArrayList<Integer> textColors = new ArrayList<>();
         List<Integer> rects = new ArrayList<>();
         for (Map.Entry<String, InlineEntry> en : inlineEntries.entrySet()) {
             InlineEntry entry = en.getValue();
             if (entry.translation == null || entry.translation.isEmpty()) continue;
+            if (!entry.styled) continue;
             Rect r = entry.bounds;
             if (r.right <= 0 || r.bottom <= 0 || r.left >= screenW || r.top >= screenH) continue;
             keys.add(entry.key);
             texts.add(entry.translation);
+            bgColors.add(entry.bgColor);
+            textColors.add(entry.textColor);
             rects.add(r.left);
             rects.add(r.top);
             rects.add(r.right);
@@ -476,11 +555,154 @@ public class SnsAccessibilityService extends AccessibilityService {
         }
         int[] bounds = new int[rects.size()];
         for (int i = 0; i < bounds.length; i++) bounds[i] = rects.get(i);
-        String signature = keys + "|" + texts + "|" + Arrays.toString(bounds);
+        String signature = keys + "|" + texts + "|" + bgColors + "|" + textColors + "|" + Arrays.toString(bounds);
         if (signature.equals(inlineSignature)) return;
         inlineSignature = signature;
         inlineShown = true;
-        applyInline(keys, texts, bounds);
+        applyInline(keys, texts, bgColors, textColors, bounds);
+    }
+
+    private void refreshStyles() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
+        if (inlineEntries.isEmpty()) return;
+        boolean needs = false;
+        for (InlineEntry entry : inlineEntries.values()) {
+            if (!entry.styled && entry.translation != null && !entry.translation.isEmpty()) {
+                needs = true;
+                break;
+            }
+        }
+        if (!needs || shotPending) return;
+        long now = SystemClock.uptimeMillis();
+        long wait = Math.max(0L, SCREENSHOT_MIN_INTERVAL_MS - (now - lastShotAt));
+        shotPending = true;
+        handler.removeCallbacks(styleRefreshRunnable);
+        if (wait > 0) {
+            handler.postDelayed(styleRefreshRunnable, wait);
+            return;
+        }
+        captureStyles();
+    }
+
+    private void captureStyles() {
+        lastShotAt = SystemClock.uptimeMillis();
+        handler.removeCallbacks(shotTimeoutRunnable);
+        handler.postDelayed(shotTimeoutRunnable, 1500);
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+                @Override
+                public void onSuccess(ScreenshotResult screenshot) {
+                    handler.removeCallbacks(shotTimeoutRunnable);
+                    shotPending = false;
+                    Bitmap soft = null;
+                    HardwareBuffer buffer = screenshot.getHardwareBuffer();
+                    try {
+                        ColorSpace cs = screenshot.getColorSpace();
+                        if (cs == null) cs = ColorSpace.get(ColorSpace.Named.SRGB);
+                        Bitmap hw = Bitmap.wrapHardwareBuffer(buffer, cs);
+                        if (hw != null) soft = hw.copy(Bitmap.Config.ARGB_8888, false);
+                    } catch (Exception ignored) {
+                        // fall back to default inline style
+                    } finally {
+                        try {
+                            buffer.close();
+                        } catch (Exception ignored) {
+                            // already closed
+                        }
+                    }
+                    boolean changed = false;
+                    for (InlineEntry e : new ArrayList<>(inlineEntries.values())) {
+                        if (e.styled || e.translation == null || e.translation.isEmpty()) continue;
+                        int[] style = soft != null ? sampleStyle(soft, e.bounds) : new int[]{DEFAULT_INLINE_BG, DEFAULT_INLINE_TEXT};
+                        e.bgColor = style[0];
+                        e.textColor = style[1];
+                        e.styled = true;
+                        if (soft != null && e.styleKey != null) styleCache.put(e.styleKey, style);
+                        changed = true;
+                    }
+                    if (soft != null) lastShot = soft;
+                    if (changed) renderInline();
+                }
+
+                @Override
+                public void onFailure(int errorCode) {
+                    handler.removeCallbacks(shotTimeoutRunnable);
+                    shotPending = false;
+                    applyFallbackStyles();
+                    renderInline();
+                }
+            });
+        } catch (Exception e) {
+            handler.removeCallbacks(shotTimeoutRunnable);
+            shotPending = false;
+            applyFallbackStyles();
+            renderInline();
+        }
+    }
+
+    private int[] sampleStyle(Bitmap bmp, Rect bounds) {
+        int left = Math.max(0, bounds.left);
+        int top = Math.max(0, bounds.top);
+        int right = Math.min(bmp.getWidth(), bounds.right);
+        int bottom = Math.min(bmp.getHeight(), bounds.bottom);
+        if (right - left < 6 || bottom - top < 6) {
+            return new int[]{DEFAULT_INLINE_BG, DEFAULT_INLINE_TEXT};
+        }
+        int insetX = Math.max(2, (right - left) / 10);
+        int insetY = Math.max(2, (bottom - top) / 8);
+        int sx = left + insetX;
+        int ex = right - insetX;
+        int sy = top + insetY;
+        int ey = bottom - insetY;
+        if (ex <= sx) {
+            sx = left;
+            ex = right - 1;
+        }
+        if (ey <= sy) {
+            sy = top;
+            ey = bottom - 1;
+        }
+        int cols = 9;
+        int rows = 5;
+        HashMap<Integer, int[]> buckets = new HashMap<>();
+        for (int row = 0; row < rows; row++) {
+            int y = rows == 1 ? sy : sy + (ey - sy) * row / (rows - 1);
+            y = Math.min(bmp.getHeight() - 1, Math.max(0, y));
+            for (int col = 0; col < cols; col++) {
+                int x = cols == 1 ? sx : sx + (ex - sx) * col / (cols - 1);
+                x = Math.min(bmp.getWidth() - 1, Math.max(0, x));
+                int p = bmp.getPixel(x, y);
+                if (((p >>> 24) & 0xFF) < 200) continue;
+                int bucket = (((p >> 16) & 0xF0) << 4) | ((p >> 8) & 0xF0) | ((p >> 4) & 0x0F);
+                int[] acc = buckets.get(bucket);
+                if (acc == null) {
+                    acc = new int[]{0, 0, 0, 0};
+                    buckets.put(bucket, acc);
+                }
+                acc[0]++;
+                acc[1] += (p >> 16) & 0xFF;
+                acc[2] += (p >> 8) & 0xFF;
+                acc[3] += p & 0xFF;
+            }
+        }
+        int bestCount = 0;
+        int[] best = null;
+        for (int[] acc : buckets.values()) {
+            if (acc[0] > bestCount) {
+                bestCount = acc[0];
+                best = acc;
+            }
+        }
+        int bg = DEFAULT_INLINE_BG;
+        if (best != null && best[0] > 0) {
+            int r = best[1] / best[0];
+            int g = best[2] / best[0];
+            int b = best[3] / best[0];
+            bg = 0xFF000000 | (r << 16) | (g << 8) | b;
+        }
+        double lum = (0.299 * ((bg >> 16) & 0xFF) + 0.587 * ((bg >> 8) & 0xFF) + 0.114 * (bg & 0xFF)) / 255.0;
+        int text = lum > 0.58 ? 0xFF111111 : 0xFFFFFFFF;
+        return new int[]{bg, text};
     }
 
     private void checkTypingTone(AccessibilityNodeInfo root, String pkg) {

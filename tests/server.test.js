@@ -127,7 +127,11 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(access, /renderInline/);
     assert.match(access, /isScrollable/);
     assert.match(access, /TYPE_ACCESSIBILITY_OVERLAY/);
+    assert.match(access, /takeScreenshot/);
+    assert.match(access, /sampleStyle/);
     assert.doesNotMatch(access, /showAllTranslations/);
+    const a11yXml = fs.readFileSync(path.join(__dirname, "..", "android", "app", "src", "main", "res", "xml", "accessibility_service_config.xml"), "utf8");
+    assert.match(a11yXml, /canTakeScreenshot="true"/);
     const overlay = fs.readFileSync(path.join(javaRoot, "SnsOverlayService.java"), "utf8");
     assert.match(overlay, /ACTION_SHOW/);
     assert.doesNotMatch(overlay, /ACTION_SHOW_INLINE/);
