@@ -216,9 +216,9 @@ public class SnsAccessibilityService extends AccessibilityService {
     }
 
     private void scheduleScrollScan() {
-        // hide immediately so stale translations never trail behind a scroll,
-        // then re-scan once scrolling pauses
-        hideInlineVisual();
+        // throttle instead of hide+debounce: hiding on every scroll event and re-adding
+        // after a pause made translations flicker; keep views and reposition on each scan
+        if (scanScheduled && pendingDelay <= SCROLL_DEBOUNCE_MS) return;
         handler.removeCallbacks(scanRunnable);
         scanScheduled = true;
         pendingDelay = SCROLL_DEBOUNCE_MS;

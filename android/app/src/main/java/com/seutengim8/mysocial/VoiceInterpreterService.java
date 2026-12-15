@@ -257,15 +257,15 @@ public class VoiceInterpreterService extends Service implements RecognitionListe
     }
 
     private void setStatus(String text) {
-        if (statusView != null) statusView.setText(text);
+        if (statusView != null && !text.contentEquals(statusView.getText())) statusView.setText(text);
     }
 
     private void setOriginal(String text) {
-        if (originalView != null) originalView.setText(text);
+        if (originalView != null && !text.contentEquals(originalView.getText())) originalView.setText(text);
     }
 
     private void setTranslated(String text) {
-        if (translatedView != null) translatedView.setText(text);
+        if (translatedView != null && !text.contentEquals(translatedView.getText())) translatedView.setText(text);
     }
 
     private void startListening() {
