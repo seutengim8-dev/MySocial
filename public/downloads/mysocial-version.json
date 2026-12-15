@@ -1,9 +1,9 @@
 {
-  "versionCode": 11,
-  "versionName": "5.2.1",
+  "versionCode": 12,
+  "versionName": "5.2.2",
   "url": "/downloads/mysocial.apk",
-  "sha256": "21bd714abd973993f960fae838888376e2a271753f8d6457f945915d7b777eea",
-  "size": 31066639,
-  "notes": "접근성 서비스 바인딩 수정(exported=true), 제한된 설정 차단 상태 감지·앱 정보 바로가기, 실시간 관계 온도 카드 포함",
-  "publishedAt": "2026-12-15T03:31:03.479Z"
+  "sha256": "bc9b2a3c51c5a6b330cbffdafffc56d2db32c253d5d15a7614ba4f2bea8ad9ff",
+  "size": 31070735,
+  "notes": "앱 안에서 자동 업데이트(버전 확인·APK 다운로드·SHA-256 검증·시스템 업데이트 설치), 설정에 업데이트 확인 버튼",
+  "publishedAt": "2026-12-15T03:38:03.278Z"
 }

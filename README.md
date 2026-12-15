@@ -63,6 +63,15 @@ JAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-17..." ANDROID_HOME="C:/Users/Y
 
 서명: `zipalign -p -f 4` → `apksigner sign`(릴리스 키스토어) → `public/downloads/mysocial.apk` 교체 → `node scripts/apk-version.js <versionCode> <versionName> "<메모>"`.
 
+빌드 전에 번들 웹 자산을 최신으로 맞춘다: `app/`의 파일을 `android/app/src/main/assets/public/`로 복사한다(`cordova.js`·`cordova_plugins.js`는 유지). APK는 `server.url` 없이 번들 자산을 로드하므로 이 복사를 빠뜨리면 구 UI가 들어간다.
+
+## 자동 업데이트 (Android)
+
+- 앱을 열거나 다시 포그라운드로 돌아올 때 `GET /api/app-version`을 확인해 `versionCode`가 높으면 상단에 "새 버전" 카드를 띄운다(30초 스로틀, 설정 탭의 "업데이트 확인"으로 수동 확인 가능).
+- [지금 업데이트] → 앱 내부에서 `/downloads/mysocial.apk`를 내려받아 **SHA-256 검증** → `PackageInstaller` 세션으로 시스템 설치 화면을 띄운다. 서명이 같은 릴리스 키이므로 제거·재설치 없이 데이터가 유지된 채 덮어쓴다. 안드로이드 정책상 비시스템 앱은 마지막 설치 확인 버튼([업데이트]) 한 번은 사용자가 눌러야 하며, 최초 1회 "출처를 알 수 없는 앱 설치" 허용(`REQUEST_INSTALL_PACKAGES` + `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES`)이 필요하다.
+- Play Protect가 업데이트 설치를 "앱이 차단됨"으로 막으면 설치 차단 대응과 동일하게 Play 프로텍트 검사를 잠시 끄고 [업데이트]를 누른다.
+- 웹·PC(PWA)는 네트워크 우선 서비스 워커로 열 때 자동 최신화된다. iOS는 사이드로드 서명 제약상 앱 내 자가 설치가 불가능해 Sideloadly/AltStore 재서명이 필요하다.
+
 ## 설치 차단 대응
 
 - **Android Play Protect "앱이 차단됨" 반복**: 우리 앱은 `BIND_ACCESSIBILITY_SERVICE`를 선언하므로 Google Play Protect가 인터넷 경유 설치를 자동 차단한다(구글 개발자 가이드의 "App blocked to protect your device"). "무시하고 설치"만 누르면 검사가 켜져 있어 계속 다시 뜬다. 설치 중 Play 스토어 → 프로필 → Play 프로텍트 → ⚙ → **Play 프로텍트로 앱 검사 끄기** → APK 설치 → 설치 후 다시 켜기. 삼성 기기는 **자동 차단(Auto Blocker)** 도 잠시 끈다. 검사를 끌 수 없으면(고급 보호 등) 차단·만료가 없는 PWA(`/app/`)를 사용한다.

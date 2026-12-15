@@ -2,11 +2,14 @@ package com.seutengim8.mysocial;
 
 import android.Manifest;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
 import android.net.Uri;
+import android.os.Build;
 import android.provider.Settings;
 
 import androidx.core.content.pm.PackageInfoCompat;
@@ -23,6 +26,17 @@ import com.getcapacitor.annotation.PermissionCallback;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
 @CapacitorPlugin(
         name = "SnsAssistant",
@@ -239,6 +253,188 @@ public class SnsAssistantPlugin extends Plugin {
     public void clearSharedText(PluginCall call) {
         sharedText = null;
         call.resolve();
+    }
+
+    private static final String UPDATE_BASE_URL = "https://themysocialkorea.com";
+
+    @PluginMethod
+    public void checkUpdate(PluginCall call) {
+        new Thread(() -> {
+            try {
+                Context ctx = getContext();
+                PackageInfo info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+                long currentCode = PackageInfoCompat.getLongVersionCode(info);
+                String currentName = info.versionName == null ? "" : info.versionName;
+                JSONObject meta = fetchJson(UPDATE_BASE_URL + "/api/app-version");
+                long latestCode = meta.optLong("versionCode", 0);
+                String path = meta.optString("url", "/downloads/mysocial.apk");
+                String url = path.startsWith("http") ? path : UPDATE_BASE_URL + path;
+                boolean installAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                        || ctx.getPackageManager().canRequestPackageInstalls();
+
+                JSObject ret = new JSObject();
+                ret.put("currentVersionCode", currentCode);
+                ret.put("currentVersionName", currentName);
+                ret.put("versionCode", latestCode);
+                ret.put("versionName", meta.optString("versionName", ""));
+                ret.put("url", url);
+                ret.put("sha256", meta.optString("sha256", ""));
+                ret.put("size", meta.optLong("size", 0));
+                ret.put("notes", meta.optString("notes", ""));
+                ret.put("updateAvailable", latestCode > currentCode);
+                ret.put("installAllowed", installAllowed);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("업데이트 정보를 확인하지 못했어요.");
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void openInstallPermissionSettings(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getContext().getPackageName()));
+            openSettings(call, intent);
+        } else {
+            call.resolve();
+        }
+    }
+
+    @PluginMethod
+    public void downloadAndInstallUpdate(PluginCall call) {
+        Context ctx = getContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.getPackageManager().canRequestPackageInstalls()) {
+            call.reject("INSTALL_PERMISSION_REQUIRED", "출처를 알 수 없는 앱 설치를 허용해 주세요.");
+            return;
+        }
+        String url = call.getString("url", UPDATE_BASE_URL + "/downloads/mysocial.apk");
+        String expectedSha = call.getString("sha256", "");
+        new Thread(() -> {
+            try {
+                File dir = new File(ctx.getCacheDir(), "update");
+                if (!dir.exists() && !dir.mkdirs()) {
+                    call.reject("업데이트 저장 폴더를 만들지 못했어요.");
+                    return;
+                }
+                File apk = new File(dir, "mysocial-update.apk");
+                boolean cached = false;
+                if (apk.exists() && expectedSha != null && !expectedSha.isEmpty()) {
+                    try {
+                        cached = sha256(apk).equalsIgnoreCase(expectedSha);
+                    } catch (Exception ignored) {
+                        cached = false;
+                    }
+                }
+                if (!cached) downloadFile(url, apk);
+                if (expectedSha != null && !expectedSha.isEmpty()) {
+                    String actual = sha256(apk);
+                    if (!actual.equalsIgnoreCase(expectedSha)) {
+                        apk.delete();
+                        call.reject("업데이트 파일 검증에 실패했어요.");
+                        return;
+                    }
+                }
+                installApk(ctx, apk);
+                JSObject ret = new JSObject();
+                ret.put("started", true);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("업데이트 파일을 내려받지 못했어요.");
+            }
+        }).start();
+    }
+
+    private JSONObject fetchJson(String urlStr) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        try {
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(8000);
+            conn.setRequestProperty("Accept", "application/json");
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
+            try (InputStream in = conn.getInputStream()) {
+                return new JSONObject(new String(readAll(in), StandardCharsets.UTF_8));
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private byte[] readAll(InputStream in) throws Exception {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        byte[] chunk = new byte[8192];
+        int n;
+        while ((n = in.read(chunk)) > 0) buf.write(chunk, 0, n);
+        return buf.toByteArray();
+    }
+
+    private void downloadFile(String urlStr, File target) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        try {
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(15000);
+            conn.setInstanceFollowRedirects(true);
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
+            long total = conn.getContentLengthLong();
+            long downloaded = 0;
+            int lastPercent = -1;
+            try (InputStream in = conn.getInputStream();
+                 OutputStream out = new FileOutputStream(target)) {
+                byte[] chunk = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(chunk)) > 0) {
+                    out.write(chunk, 0, n);
+                    downloaded += n;
+                    if (total > 0) {
+                        int percent = (int) Math.min(100, downloaded * 100 / total);
+                        if (percent != lastPercent) {
+                            lastPercent = percent;
+                            JSObject progress = new JSObject();
+                            progress.put("percent", percent);
+                            notifyListeners("updateProgress", progress);
+                        }
+                    }
+                }
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private String sha256(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] chunk = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(chunk)) > 0) digest.update(chunk, 0, n);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (byte b : digest.digest()) sb.append(String.format("%02x", b));
+        return sb.toString();
+    }
+
+    private void installApk(Context ctx, File apk) throws Exception {
+        PackageInstaller installer = ctx.getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        params.setSize(apk.length());
+        int sessionId = installer.createSession(params);
+        try (PackageInstaller.Session session = installer.openSession(sessionId)) {
+            try (InputStream in = new FileInputStream(apk);
+                 OutputStream out = session.openWrite("mysocial-update.apk", 0, apk.length())) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                session.fsync(out);
+            }
+            Intent result = new Intent(ctx, UpdateInstallReceiver.class)
+                    .setAction(UpdateInstallReceiver.ACTION_INSTALL_RESULT);
+            PendingIntent pending = PendingIntent.getBroadcast(ctx, sessionId, result,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+            session.commit(pending.getIntentSender());
+        }
     }
 
     private boolean isAccessibilityEnabled(Context ctx) {

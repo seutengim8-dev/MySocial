@@ -39,8 +39,14 @@
     voiceActive: false,
     webMic: false,
     translating: false,
-    lastSharedText: ""
+    lastSharedText: "",
+    update: null,
+    updateProgress: 0,
+    updateDownloading: false,
+    updateStarted: false
   };
+  let lastUpdateCheckAt = 0;
+  const UPDATE_DISMISS_KEY = "ms_update_dismissed";
 
   const webVoice = { active: false, recognition: null, restartTimer: null, lastFinal: "", lastFinalAt: 0 };
   let deferredInstallPrompt = null;
@@ -342,7 +348,153 @@
     } catch (e) {
       // keep UI usable even if the bridge is momentarily unavailable
     }
+    if (isAndroid) checkForUpdate(false);
   }
+
+  // ---------- android in-app update ----------
+  function renderUpdate() {
+    const card = $("updateCard");
+    if (!card) return;
+    const info = state.update;
+    if (!info) {
+      card.classList.add("hidden");
+      return;
+    }
+    card.classList.remove("hidden");
+    $("updateTitle").textContent = `새 버전 v${info.versionName || info.versionCode}이 있어요`;
+    $("updateNotes").textContent = info.notes || "업데이트하면 최신 기능과 수정 사항이 적용돼요.";
+    const btn = $("updateBtn");
+    const hint = $("updateHint");
+    btn.disabled = state.updateDownloading;
+    if (state.updateDownloading) {
+      btn.textContent = state.updateProgress > 0 ? `내려받는 중 ${state.updateProgress}%` : "내려받는 중…";
+      hint.textContent = "앱 안에서 새 버전을 내려받아 확인하는 중이에요. 잠시만 기다려 주세요.";
+      return;
+    }
+    if (state.updateStarted) {
+      btn.textContent = "설치 화면 다시 열기";
+      hint.textContent = "열린 Android 설치 화면에서 [업데이트]를 누르면 끝나요. 화면이 닫혔다면 다시 눌러 주세요.";
+      return;
+    }
+    btn.textContent = "지금 업데이트";
+    hint.textContent = info.installAllowed
+      ? `약 ${Math.max(1, Math.round((info.size || 0) / 1048576))}MB를 앱 안에서 내려받은 뒤 설치 화면이 열려요. [업데이트] 한 번만 누르면 다시 설치할 필요 없이 최신 버전으로 바뀌어요.`
+      : "처음 한 번만 MySocial의 '출처를 알 수 없는 앱 설치'를 허용해 주세요. [지금 업데이트]를 누르면 설정 화면이 열려요.";
+  }
+
+  async function checkForUpdate(force) {
+    if (!isNative || !isAndroid || !native || typeof native.checkUpdate !== "function") return "skip";
+    if (!force && Date.now() - lastUpdateCheckAt < 30000) return "throttled";
+    lastUpdateCheckAt = Date.now();
+    try {
+      const info = await native.checkUpdate();
+      if (!info || !info.updateAvailable) {
+        state.update = null;
+        state.updateStarted = false;
+        state.updateProgress = 0;
+        renderUpdate();
+        return "latest";
+      }
+      let dismissed = 0;
+      try {
+        dismissed = Number(localStorage.getItem(UPDATE_DISMISS_KEY) || 0);
+      } catch (e) {
+        dismissed = 0;
+      }
+      if (dismissed === info.versionCode && !state.updateStarted) {
+        state.update = null;
+      } else {
+        if (!state.update || state.update.versionCode !== info.versionCode) {
+          state.updateStarted = false;
+          state.updateProgress = 0;
+        }
+        state.update = info;
+      }
+      renderUpdate();
+      return "update";
+    } catch (e) {
+      // offline or update server unreachable: silently skip
+      return "error";
+    }
+  }
+
+  async function startUpdate() {
+    const info = state.update;
+    if (!info || state.updateDownloading) return;
+    if (!info.installAllowed) {
+      try {
+        await native.openInstallPermissionSettings();
+      } catch (e) {
+        // settings screen may be unavailable
+      }
+      $("updateHint").textContent = "MySocial의 '출처를 알 수 없는 앱 설치'를 허용하고 뒤로 돌아오면 업데이트를 계속할 수 있어요.";
+      return;
+    }
+    state.updateDownloading = true;
+    state.updateProgress = 0;
+    renderUpdate();
+    try {
+      await native.downloadAndInstallUpdate({ url: info.url, sha256: info.sha256 || "" });
+      state.updateStarted = true;
+      state.updateDownloading = false;
+      renderUpdate();
+    } catch (e) {
+      state.updateDownloading = false;
+      renderUpdate();
+      toast((e && e.message) || "업데이트를 시작하지 못했어요.");
+    }
+  }
+
+  function bindUpdate() {
+    const btn = $("updateBtn");
+    const later = $("updateLaterBtn");
+    if (btn) btn.addEventListener("click", startUpdate);
+    const checkBtn = $("checkUpdateBtn");
+    if (checkBtn) {
+      checkBtn.addEventListener("click", async () => {
+        if (!isNative || !isAndroid) {
+          toast(isNative ? "iPhone은 Sideloadly로 다시 서명해 업데이트해요." : "웹·PC 앱은 열 때 자동으로 최신 버전이 적용돼요.");
+          return;
+        }
+        try {
+          localStorage.removeItem(UPDATE_DISMISS_KEY);
+        } catch (e) {
+          // ignore
+        }
+        checkBtn.disabled = true;
+        const result = await checkForUpdate(true);
+        checkBtn.disabled = false;
+        if (result === "error") {
+          toast("업데이트 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.");
+        } else if (state.update) {
+          toast(`새 버전 v${state.update.versionName || state.update.versionCode}이 있어요.`);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        } else {
+          toast("이미 최신 버전이에요.");
+        }
+      });
+    }
+    if (later) {
+      later.addEventListener("click", () => {
+        if (state.update) {
+          try {
+            localStorage.setItem(UPDATE_DISMISS_KEY, String(state.update.versionCode));
+          } catch (e) {
+            // storage may be unavailable
+          }
+        }
+        state.update = null;
+        renderUpdate();
+      });
+    }
+    if (isNative && isAndroid && native && typeof native.addListener === "function") {
+      native.addListener("updateProgress", (data) => {
+        if (data && typeof data.percent === "number") state.updateProgress = data.percent;
+        if (state.updateDownloading) renderUpdate();
+      });
+    }
+  }
+
   async function handleAction(action) {
     if (!isNative) {
       if (action === "accessibility") toast("다른 앱 메시지 자동 감지는 Android 앱에서 동작해요.");
@@ -921,11 +1073,13 @@
       if (!document.hidden) {
         refreshStatus();
         checkSharedText();
+        if (isAndroid) checkForUpdate(true);
       }
     });
     window.addEventListener("focus", () => {
       refreshStatus();
       checkSharedText();
+      if (isAndroid) checkForUpdate(true);
     });
     setInterval(() => {
       if (!document.hidden) {
@@ -1047,6 +1201,7 @@
     bindTone();
     bindThermo();
     bindMisc();
+    bindUpdate();
     setupInstall();
     await refreshStatus();
     if (isNative) {

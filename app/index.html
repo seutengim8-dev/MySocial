@@ -34,6 +34,19 @@
   </header>
 
   <main class="content">
+    <div class="card update-card hidden" id="updateCard">
+      <div class="row between">
+        <h2 id="updateTitle">새 버전이 있어요</h2>
+        <span class="badge ok" id="updateBadge">업데이트</span>
+      </div>
+      <p class="muted" id="updateNotes"></p>
+      <div class="row wrap">
+        <button class="btn primary" id="updateBtn" type="button">지금 업데이트</button>
+        <button class="btn ghost small" id="updateLaterBtn" type="button">나중에</button>
+      </div>
+      <p class="hint" id="updateHint"></p>
+    </div>
+
     <section class="tab active" id="tab-translate" data-tab="translate">
       <div class="card">
         <div class="row between">
@@ -203,11 +216,18 @@
         <label class="switch"><input type="checkbox" id="setToneWarn"><span>톤 경고 사용</span></label>
       </div>
 
+      <div class="card" id="updateSettingsCard">
+        <h2>자동 업데이트</h2>
+        <p class="muted">새 버전이 나오면 앱을 열 때 자동으로 확인해 상단에 알려줘요. 내려받기와 설치도 앱 안에서 끝나서 다시 설치할 필요 없이 최신 버전으로 바뀌어요.</p>
+        <button class="btn ghost" id="checkUpdateBtn" type="button">업데이트 확인</button>
+        <p class="hint" id="updateSettingsHint">Android 앱: 새 버전이 있으면 [지금 업데이트] → Android 설치 화면에서 [업데이트] 한 번이면 끝나요. 웹·PC(PWA)는 열 때 자동으로 최신 버전이 적용돼요. iPhone은 Apple 서명 제약으로 Sideloadly 재서명이 필요해요.</p>
+      </div>
+
       <div class="card">
         <h2>데이터</h2>
         <p class="muted">대화 기록은 이 기기에만 저장되고 서버로 전송되지 않아요.</p>
         <button class="btn ghost" id="clearLogBtn" type="button">감지된 대화 기록 지우기</button>
-        <p class="hint" id="appVersion">MySocial 5.2.1</p>
+        <p class="hint" id="appVersion">MySocial 5.2.2</p>
         <p class="hint">번역과 분석은 기기에서 처리되고, 대화 기록은 이 기기에만 저장됩니다.</p>
       </div>
     </section>

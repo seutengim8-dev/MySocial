@@ -2,6 +2,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { createServer, APP_ID, APP_VERSION } = require("../server.js");
 
 function listen(server) {
@@ -61,11 +63,17 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(html, /id="restrictedSettingsBtn"/);
     assert.match(html, /제한된 설정 허용/);
     assert.match(html, /Play 프로텍트로 앱 검사/);
+    assert.match(html, /id="updateCard"/);
+    assert.match(html, /id="checkUpdateBtn"/);
+    assert.match(html, /자동 업데이트/);
     const appJs = await fetch(`${base}/app/app.js`);
     assert.equal(appJs.status, 200);
     const appJsText = await appJs.text();
     assert.match(appJsText, /renderLiveThermo/);
     assert.match(appJsText, /accessibilityBound/);
+    assert.match(appJsText, /checkForUpdate/);
+    assert.match(appJsText, /downloadAndInstallUpdate/);
+    assert.match(appJsText, /updateProgress/);
     const wt = await fetch(`${base}/app/core/web-translate.js`);
     assert.equal(wt.status, 200);
     const js = await fetch(`${base}/app/core/tone.js`);
@@ -86,6 +94,23 @@ test("다운로드 껍데기 서버", async (t) => {
     const swText = await sw.text();
     assert.match(swText, /fetch/);
     assert.match(swText, /web-translate\.js/);
+  });
+
+  await t.test("자동 업데이트용 버전 메타데이터를 제공한다", async () => {
+    const res = await fetch(`${base}/api/app-version`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    const metaPath = path.join(__dirname, "..", "public", "downloads", "mysocial-version.json");
+    const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+    assert.deepEqual(body, meta);
+    assert.ok(body.versionCode > 0);
+    assert.ok(/^\d+\.\d+\.\d+$/.test(body.versionName));
+    assert.match(body.url, /^\/downloads\/mysocial\.apk$/);
+    assert.match(body.sha256, /^[0-9a-f]{64}$/);
+    assert.ok(body.size > 0);
+    const manifest = fs.readFileSync(path.join(__dirname, "..", "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
+    assert.match(manifest, /REQUEST_INSTALL_PACKAGES/);
+    assert.match(manifest, /UpdateInstallReceiver/);
   });
 
   await t.test("경로 traversal을 막는다", async () => {
