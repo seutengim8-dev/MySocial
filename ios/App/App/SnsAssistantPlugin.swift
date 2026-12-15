@@ -102,6 +102,9 @@ public class SnsAssistantPlugin: CAPPlugin, CAPBridgedPlugin {
         if let autoTranslate = call.getBool("autoTranslate") {
             defaults.set(autoTranslate, forKey: "autoTranslate")
         }
+        if let translateAll = call.getBool("translateAll") {
+            defaults.set(translateAll, forKey: "translateAll")
+        }
         if let tts = call.getBool("tts") {
             defaults.set(tts, forKey: "tts")
         }

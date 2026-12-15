@@ -10,6 +10,7 @@ final class AssistantPrefs {
     static final String KEY_MY_LANG = "myLang";
     static final String KEY_PARTNER_LANG = "partnerLang";
     static final String KEY_AUTO_TRANSLATE = "autoTranslate";
+    static final String KEY_TRANSLATE_ALL = "translateAll";
     static final String KEY_TTS = "tts";
     static final String KEY_TONE_WARN = "toneWarn";
 
@@ -27,6 +28,10 @@ final class AssistantPrefs {
 
     static boolean autoTranslate(Context c) {
         return get(c).getBoolean(KEY_AUTO_TRANSLATE, true);
+    }
+
+    static boolean translateAll(Context c) {
+        return get(c).getBoolean(KEY_TRANSLATE_ALL, true);
     }
 
     static boolean tts(Context c) {

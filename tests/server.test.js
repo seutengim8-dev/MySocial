@@ -63,6 +63,10 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(html, /id="restrictedSettingsBtn"/);
     assert.match(html, /제한된 설정 허용/);
     assert.match(html, /Play 프로텍트로 앱 검사/);
+    assert.match(html, /id="toggleTranslateAll"/);
+    assert.match(html, /id="setTranslateAll"/);
+    assert.match(html, /id="translateAllHint"/);
+    assert.match(html, /전체 번역/);
     assert.match(html, /id="updateCard"/);
     assert.match(html, /id="checkUpdateBtn"/);
     assert.match(html, /자동 업데이트/);
@@ -74,6 +78,8 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(appJsText, /checkForUpdate/);
     assert.match(appJsText, /downloadAndInstallUpdate/);
     assert.match(appJsText, /updateProgress/);
+    assert.match(appJsText, /translateAll/);
+    assert.match(appJsText, /setTranslateAll/);
     const wt = await fetch(`${base}/app/core/web-translate.js`);
     assert.equal(wt.status, 200);
     const js = await fetch(`${base}/app/core/tone.js`);
@@ -111,6 +117,17 @@ test("다운로드 껍데기 서버", async (t) => {
     const manifest = fs.readFileSync(path.join(__dirname, "..", "android", "app", "src", "main", "AndroidManifest.xml"), "utf8");
     assert.match(manifest, /REQUEST_INSTALL_PACKAGES/);
     assert.match(manifest, /UpdateInstallReceiver/);
+    const javaRoot = path.join(__dirname, "..", "android", "app", "src", "main", "java", "com", "seutengim8", "mysocial");
+    const prefs = fs.readFileSync(path.join(javaRoot, "AssistantPrefs.java"), "utf8");
+    assert.match(prefs, /KEY_TRANSLATE_ALL/);
+    assert.match(prefs, /boolean translateAll/);
+    const access = fs.readFileSync(path.join(javaRoot, "SnsAccessibilityService.java"), "utf8");
+    assert.match(access, /AssistantPrefs\.translateAll/);
+    assert.match(access, /showAllTranslations/);
+    assert.match(access, /isScrollable/);
+    const overlay = fs.readFileSync(path.join(javaRoot, "SnsOverlayService.java"), "utf8");
+    assert.match(overlay, /ACTION_SHOW_ALL/);
+    assert.match(overlay, /전체 번역/);
   });
 
   await t.test("경로 traversal을 막는다", async () => {

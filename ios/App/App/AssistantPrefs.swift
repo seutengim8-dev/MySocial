@@ -18,6 +18,11 @@ enum AssistantPrefs {
         return defaults.bool(forKey: "autoTranslate")
     }
 
+    static func translateAll() -> Bool {
+        if defaults.object(forKey: "translateAll") == nil { return true }
+        return defaults.bool(forKey: "translateAll")
+    }
+
     static func tts() -> Bool {
         if defaults.object(forKey: "tts") == nil { return true }
         return defaults.bool(forKey: "tts")
@@ -33,6 +38,7 @@ enum AssistantPrefs {
             "myLang": myLang(),
             "partnerLang": partnerLang(),
             "autoTranslate": autoTranslate(),
+            "translateAll": translateAll(),
             "tts": tts(),
             "toneWarn": toneWarn()
         ]

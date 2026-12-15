@@ -29,6 +29,7 @@
     myLang: "ko",
     partnerLang: "en",
     autoTranslate: true,
+    translateAll: true,
     tts: true,
     toneWarn: true
   };
@@ -200,12 +201,36 @@
     }
   }
 
+  function renderTranslateAllHint() {
+    const hint = $("translateAllHint");
+    if (!hint) return;
+    const on = !!state.settings.translateAll;
+    if (!isNative || !isAndroid) {
+      hint.textContent = "SNS 화면 자동 전체 번역은 Android 앱에서 동작해요. 이 기기에서는 설정만 저장돼요.";
+      return;
+    }
+    hint.textContent = on
+      ? "ON: 상대 메시지는 내 언어로, 내 메시지는 상대 언어로 자동 번역되고 최근 번역이 플로팅 창에 모여 보여요."
+      : "OFF: 전체 자동 번역을 멈추고, 아래 '받은 메시지 자동 번역' 설정만 동작해요.";
+  }
+
   function syncSettingsUI() {
     $("setMyLang").value = state.settings.myLang;
     $("setPartnerLang").value = state.settings.partnerLang;
+    const translateAll = !!state.settings.translateAll;
+    $("setTranslateAll").checked = translateAll;
+    if ($("toggleTranslateAll")) $("toggleTranslateAll").checked = translateAll;
     $("setAutoTranslate").checked = !!state.settings.autoTranslate;
     $("setTts").checked = !!state.settings.tts;
     $("setToneWarn").checked = !!state.settings.toneWarn;
+    renderTranslateAllHint();
+  }
+
+  function setTranslateAll(on, notify) {
+    state.settings.translateAll = !!on;
+    syncSettingsUI();
+    saveSettings();
+    if (notify) toast(on ? "전체 번역을 켰어요." : "전체 번역을 껐어요.");
   }
 
   function bindSettingsUI() {
@@ -219,6 +244,14 @@
       $("srcLang").value = state.settings.partnerLang;
       saveSettings();
     });
+    $("setTranslateAll").addEventListener("change", () => {
+      setTranslateAll($("setTranslateAll").checked, true);
+    });
+    if ($("toggleTranslateAll")) {
+      $("toggleTranslateAll").addEventListener("change", () => {
+        setTranslateAll($("toggleTranslateAll").checked, true);
+      });
+    }
     $("setAutoTranslate").addEventListener("change", () => {
       state.settings.autoTranslate = $("setAutoTranslate").checked;
       saveSettings();
@@ -258,7 +291,7 @@
         : accessBlocked
           ? "설정에는 켜져 있지만 Android가 실제 동작을 막고 있어요. [앱 정보 열기] → 우측 상단 ⋮ → 제한된 설정 허용 후 접근성 서비스를 껐다 다시 켜 주세요."
           : accessOk
-            ? "접근성 서비스가 켜져 있어요. 지원 앱에서 외국어 메시지를 감지하면 번역 창이 떠요."
+            ? "접근성 서비스가 켜져 있어요. 지원 앱에서 메시지를 감지하면 번역 창이 떠요."
             : "접근성 서비스를 켜야 다른 SNS의 메시지를 감지할 수 있어요.";
 
     setRow("stAccess", accessReady, !isNative ? "앱 전용" : isIOS ? "미지원" : null);

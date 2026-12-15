@@ -10,7 +10,7 @@ const APP_DIR = path.join(ROOT, "app");
 const PORT = Number(process.env.PORT) || 3000;
 
 const APP_ID = "mysocial-assistant";
-const APP_VERSION = "5.2.2";
+const APP_VERSION = "5.2.3";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",

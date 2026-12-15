@@ -18,7 +18,9 @@ public class SnsAccessibilityService extends AccessibilityService {
     private static final long DEBOUNCE_MS = 320;
     private static final int SEEN_CAP = 300;
     private static final long SEEN_TTL_MS = 60_000;
-    private static final int MAX_NODES = 120;
+    private static final int MAX_NODES = 150;
+    private static final int MAX_BATCH_LINES = 6;
+    private static final int MAX_LINE_CHARS = 90;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final LinkedHashMap<String, Long> seen = new LinkedHashMap<String, Long>(64, 0.75f, true) {
@@ -27,8 +29,24 @@ public class SnsAccessibilityService extends AccessibilityService {
             return size() > SEEN_CAP;
         }
     };
+    private final LinkedHashMap<String, Long> translatedSeen = new LinkedHashMap<String, Long>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+            return size() > SEEN_CAP;
+        }
+    };
+    private String batchPkg = "";
+    private final LinkedHashMap<String, String> batchLines = new LinkedHashMap<String, String>(16, 0.75f, false) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+            return size() > MAX_BATCH_LINES;
+        }
+    };
     private boolean scanScheduled = false;
     private String lastToneText = "";
+    private boolean lastTranslateAll = true;
+    private String lastMyLang = "ko";
+    private String lastPartnerLang = "en";
 
     private final Runnable scanRunnable = new Runnable() {
         @Override
@@ -109,8 +127,20 @@ public class SnsAccessibilityService extends AccessibilityService {
         String myLang = AssistantPrefs.myLang(this);
         String partnerLang = AssistantPrefs.partnerLang(this);
         boolean autoTranslate = AssistantPrefs.autoTranslate(this);
+        boolean translateAll = AssistantPrefs.translateAll(this);
         Rect bounds = new Rect();
         boolean added = false;
+
+        if (translateAll != lastTranslateAll || !myLang.equals(lastMyLang) || !partnerLang.equals(lastPartnerLang)) {
+            lastTranslateAll = translateAll;
+            lastMyLang = myLang;
+            lastPartnerLang = partnerLang;
+            translatedSeen.clear();
+        }
+        if (!pkg.equals(batchPkg)) {
+            batchPkg = pkg;
+            batchLines.clear();
+        }
 
         checkTypingTone(root, pkg);
 
@@ -126,22 +156,44 @@ public class SnsAccessibilityService extends AccessibilityService {
 
             String key = pkg + "|" + text;
             Long prev = seen.get(key);
-            if (prev != null && now - prev < SEEN_TTL_MS) continue;
-            seen.put(key, now);
+            if (prev == null || now - prev >= SEEN_TTL_MS) {
+                seen.put(key, now);
+                ChatLog.add(this, now, pkg, text, fromMe);
+                added = true;
+            }
 
-            ChatLog.add(this, now, pkg, text, fromMe);
-            added = true;
-
-            if (!autoTranslate || fromMe) continue;
+            if (!translateAll && (!autoTranslate || fromMe)) continue;
+            String target = translateAll && fromMe ? partnerLang : myLang;
+            if (target == null || target.isEmpty()) continue;
             String detected = LanguageUtil.detect(text, LanguageUtil.isLatin(partnerLang) ? partnerLang : "en");
-            if (detected == null || detected.equals(myLang)) continue;
-            if (!LanguageUtil.isSupported(detected)) continue;
+            if (detected == null || detected.equals(target)) continue;
+            if (!LanguageUtil.isSupported(detected) || !LanguageUtil.isSupported(target)) continue;
+            String transKey = key + "|" + target;
+            Long prevTrans = translatedSeen.get(transKey);
+            if (prevTrans != null && now - prevTrans < SEEN_TTL_MS) continue;
+            translatedSeen.put(transKey, now);
 
             final String finalText = text;
-            TranslationHelper.translate(text, detected, myLang, (translated, src, error) -> {
+            final String finalTarget = target;
+            final boolean finalFull = translateAll;
+            final boolean finalFromMe = fromMe;
+            final String finalKey = key;
+            TranslationHelper.translate(text, detected, finalTarget, (translated, src, error) -> {
                 if (error != null || translated == null) return;
                 if (translated.trim().equals(finalText.trim())) return;
-                SnsOverlayService.showTranslation(getApplicationContext(), pkg, finalText, translated);
+                if (finalFull) {
+                    String prefix = finalFromMe ? "나" : "상대";
+                    batchLines.remove(finalKey);
+                    batchLines.put(finalKey, prefix + ": " + shorten(translated.trim(), MAX_LINE_CHARS));
+                    StringBuilder sb = new StringBuilder();
+                    for (String line : batchLines.values()) {
+                        if (sb.length() > 0) sb.append("\n");
+                        sb.append(line);
+                    }
+                    SnsOverlayService.showAllTranslations(getApplicationContext(), pkg, sb.toString());
+                } else {
+                    SnsOverlayService.showTranslation(getApplicationContext(), pkg, finalText, translated);
+                }
             });
         }
 
@@ -220,9 +272,11 @@ public class SnsAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo cur = node.getParent();
         int hops = 0;
         while (cur != null && hops < 12) {
+            if (cur.isScrollable()) return true;
             CharSequence cls = cur.getClassName();
             String name = cls == null ? "" : cls.toString();
-            if (name.contains("RecyclerView") || name.contains("ListView") || name.contains("GridView")) {
+            if (name.contains("RecyclerView") || name.contains("ListView")
+                    || name.contains("GridView") || name.contains("ScrollView")) {
                 return true;
             }
             cur = cur.getParent();
@@ -231,8 +285,13 @@ public class SnsAccessibilityService extends AccessibilityService {
         return false;
     }
 
+    private static String shorten(String text, int max) {
+        if (text == null) return "";
+        return text.length() <= max ? text : text.substring(0, max - 1) + "…";
+    }
+
     private boolean looksLikeMessage(String text) {
-        if (text.length() < 2 || text.length() > 500) return false;
+        if (text.length() < 2 || text.length() > 1000) return false;
         boolean hasLetter = false;
         for (int i = 0; i < text.length(); i++) {
             if (Character.isLetter(text.charAt(i))) {
@@ -249,11 +308,16 @@ public class SnsAccessibilityService extends AccessibilityService {
     }
 
     private void pruneSeen(long now) {
+        pruneMap(seen, now);
+        pruneMap(translatedSeen, now);
+    }
+
+    private void pruneMap(LinkedHashMap<String, Long> map, long now) {
         List<String> stale = new ArrayList<>();
-        for (Map.Entry<String, Long> e : seen.entrySet()) {
+        for (Map.Entry<String, Long> e : map.entrySet()) {
             if (now - e.getValue() > SEEN_TTL_MS) stale.add(e.getKey());
             else break;
         }
-        for (String k : stale) seen.remove(k);
+        for (String k : stale) map.remove(k);
     }
 }

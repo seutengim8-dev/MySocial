@@ -1,9 +1,9 @@
 {
-  "versionCode": 12,
-  "versionName": "5.2.2",
+  "versionCode": 13,
+  "versionName": "5.2.3",
   "url": "/downloads/mysocial.apk",
-  "sha256": "bc9b2a3c51c5a6b330cbffdafffc56d2db32c253d5d15a7614ba4f2bea8ad9ff",
+  "sha256": "061cb6992ac9f142fe6ebecee36b2a988983847b4df7a2a1e3ef22ab854d8ff5",
   "size": 31070735,
-  "notes": "앱 안에서 자동 업데이트(버전 확인·APK 다운로드·SHA-256 검증·시스템 업데이트 설치), 설정에 업데이트 확인 버튼",
-  "publishedAt": "2026-12-15T03:38:03.278Z"
+  "notes": "전체 번역 자동 ON/OFF 추가: 상대·내 메시지 양방향 자동 번역 및 최근 번역 모아보기 카드",
+  "publishedAt": "2026-12-15T03:59:59.524Z"
 }

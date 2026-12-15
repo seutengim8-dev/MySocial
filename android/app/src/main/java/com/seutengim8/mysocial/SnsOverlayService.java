@@ -33,12 +33,14 @@ public class SnsOverlayService extends Service {
     private static final String CHANNEL_ID = "mysocial_overlay";
     private static final int NOTIF_ID = 4201;
     private static final String ACTION_SHOW = "com.seutengim8.mysocial.action.OVERLAY_SHOW";
+    private static final String ACTION_SHOW_ALL = "com.seutengim8.mysocial.action.OVERLAY_SHOW_ALL";
     private static final String ACTION_LIVE = "com.seutengim8.mysocial.action.OVERLAY_LIVE";
     private static final String ACTION_TONE = "com.seutengim8.mysocial.action.OVERLAY_TONE";
     private static final String ACTION_TONE_CLEAR = "com.seutengim8.mysocial.action.OVERLAY_TONE_CLEAR";
     private static final String EXTRA_PKG = "pkg";
     private static final String EXTRA_ORIGINAL = "original";
     private static final String EXTRA_TRANSLATED = "translated";
+    private static final String EXTRA_LINES = "lines";
     private static final String EXTRA_TEMP = "temp";
     private static final String EXTRA_ICON = "icon";
     private static final String EXTRA_LABEL = "label";
@@ -48,6 +50,7 @@ public class SnsOverlayService extends Service {
     private static final String EXTRA_SUGGESTION = "suggestion";
     private static final String EXTRA_SOFTENED = "softened";
     private static final long AUTO_HIDE_MS = 6000;
+    private static final long AUTO_HIDE_ALL_MS = 10000;
 
     private static final Map<String, String> APP_NAMES = new HashMap<>();
     static {
@@ -91,6 +94,19 @@ public class SnsOverlayService extends Service {
             i.putExtra(EXTRA_PKG, pkg);
             i.putExtra(EXTRA_ORIGINAL, original);
             i.putExtra(EXTRA_TRANSLATED, translated);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i);
+            else ctx.startService(i);
+        } catch (Exception ignored) {
+            // overlay is optional
+        }
+    }
+
+    public static void showAllTranslations(Context ctx, String pkg, String lines) {
+        try {
+            Intent i = new Intent(ctx, SnsOverlayService.class);
+            i.setAction(ACTION_SHOW_ALL);
+            i.putExtra(EXTRA_PKG, pkg);
+            i.putExtra(EXTRA_LINES, lines == null ? "" : lines);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i);
             else ctx.startService(i);
         } catch (Exception ignored) {
@@ -185,6 +201,18 @@ public class SnsOverlayService extends Service {
                     translatedView.setText(translated);
                     originalView.setText(original);
                     showCard();
+                }
+            } else if (ACTION_SHOW_ALL.equals(action)) {
+                String pkg = intent.getStringExtra(EXTRA_PKG);
+                String lines = intent.getStringExtra(EXTRA_LINES);
+                if (Settings.canDrawOverlays(this)) {
+                    ensureCard();
+                    if (cardView == null) return START_STICKY;
+                    cardMode = "translateAll";
+                    headerView.setText("MySocial 전체 번역 · " + appLabel(pkg));
+                    translatedView.setText(lines == null ? "" : lines);
+                    originalView.setText("전체 번역 ON · 새 메시지도 자동으로 번역돼요");
+                    showCard(AUTO_HIDE_ALL_MS);
                 }
             } else if (ACTION_LIVE.equals(action)) {
                 hasTemp = true;
@@ -516,6 +544,10 @@ public class SnsOverlayService extends Service {
     }
 
     private void showCard() {
+        showCard(AUTO_HIDE_MS);
+    }
+
+    private void showCard(long durationMs) {
         if (cardView == null) ensureCard();
         if (cardView == null) return;
         handler.removeCallbacks(hideRunnable);
@@ -525,7 +557,7 @@ public class SnsOverlayService extends Service {
         } catch (Exception ignored) {
             // view detached
         }
-        handler.postDelayed(hideRunnable, AUTO_HIDE_MS);
+        handler.postDelayed(hideRunnable, durationMs);
     }
 
     private void hideCard() {
