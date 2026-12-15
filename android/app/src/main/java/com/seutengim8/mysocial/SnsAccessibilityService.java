@@ -2,20 +2,14 @@ package com.seutengim8.mysocial;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.ColorSpace;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.hardware.HardwareBuffer;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.TypedValue;
-import android.view.Display;
 import android.view.Gravity;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
@@ -25,7 +19,7 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -38,13 +32,43 @@ public class SnsAccessibilityService extends AccessibilityService {
     private static volatile SnsAccessibilityService instance = null;
     private static final long DEBOUNCE_MS = 320;
     private static final long SCROLL_DEBOUNCE_MS = 120;
-    private static final int SEEN_CAP = 300;
-    private static final long SEEN_TTL_MS = 60_000;
+    private static final int SEEN_CAP = 400;
+    private static final long TRANSLATED_TTL_MS = 60_000;
     private static final int MAX_NODES = 150;
     private static final int TRANSLATION_CACHE_CAP = 300;
-    private static final int DEFAULT_INLINE_BG = 0xFF14131F;
-    private static final int DEFAULT_INLINE_TEXT = 0xFFFFFFFF;
-    private static final long SCREENSHOT_MIN_INTERVAL_MS = 350;
+    private static final int INLINE_BG_LIGHT = 0xFFFFFFFF;
+    private static final int INLINE_BG_OUT = 0xFFD7F5DC;
+    private static final int INLINE_TEXT_DARK = 0xFF111111;
+    private static final int INLINE_TEXT_LIGHT = 0xFFFFFFFF;
+
+    // Must stay in sync with android:packageNames in accessibility_service_config.xml
+    static final Set<String> ALLOWED_PACKAGES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "com.kakao.talk",
+            "jp.naver.line.android",
+            "com.discord",
+            "org.telegram.messenger",
+            "org.telegram.messenger.web",
+            "com.whatsapp",
+            "com.whatsapp.w4b",
+            "com.instagram.android",
+            "com.facebook.orca",
+            "com.facebook.katana",
+            "com.Slack",
+            "com.microsoft.teams",
+            "com.nhn.android.band"
+    )));
+
+    private static final Set<String> LEFT_ALIGNED_PACKAGES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "com.discord"
+    )));
+
+    private static final int[] STYLE_IN_LIGHT = {INLINE_BG_LIGHT, INLINE_TEXT_DARK};
+    private static final int[] STYLE_OUT_LIGHT = {INLINE_BG_OUT, INLINE_TEXT_DARK};
+    private static final int[] STYLE_OUT_KAKAO = {0xFFFEE500, 0xFF191919};
+    private static final int[] STYLE_OUT_TELEGRAM = {0xFFE1FFC7, INLINE_TEXT_DARK};
+    private static final int[] STYLE_OUT_INSTAGRAM = {0xFF3797F0, INLINE_TEXT_LIGHT};
+    private static final int[] STYLE_IN_DISCORD = {0xFF2B2D31, 0xFFF2F3F5};
+    private static final int[] STYLE_OUT_DISCORD = {0xFF5865F2, INLINE_TEXT_LIGHT};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final LinkedHashMap<String, Long> seen = new LinkedHashMap<String, Long>(64, 0.75f, true) {
@@ -67,41 +91,8 @@ public class SnsAccessibilityService extends AccessibilityService {
     };
     private final Set<String> inFlight = new HashSet<>();
     private final LinkedHashMap<String, InlineEntry> inlineEntries = new LinkedHashMap<>();
-    private final LinkedHashMap<String, int[]> styleCache = new LinkedHashMap<String, int[]>(64, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, int[]> eldest) {
-            return size() > TRANSLATION_CACHE_CAP;
-        }
-    };
-    private Bitmap lastShot;
-    private long lastShotAt = 0L;
-    private boolean shotPending = false;
-    private final Runnable styleRefreshRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (!shotPending) return;
-            captureStyles();
-        }
-    };
-    private final Runnable shotTimeoutRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (!shotPending) return;
-            shotPending = false;
-            applyFallbackStyles();
-            renderInline();
-        }
-    };
-
-    private void applyFallbackStyles() {
-        for (InlineEntry e : inlineEntries.values()) {
-            if (!e.styled) {
-                e.bgColor = DEFAULT_INLINE_BG;
-                e.textColor = DEFAULT_INLINE_TEXT;
-                e.styled = true;
-            }
-        }
-    }
+    private String inlineConv = "";
+    private int convSeq = 0;
     private String inlinePkg = "";
     private boolean inlineShown = false;
     private String inlineSignature = "";
@@ -118,11 +109,8 @@ public class SnsAccessibilityService extends AccessibilityService {
     private static final class InlineEntry {
         final String key;
         final Rect bounds = new Rect();
+        boolean fromMe;
         String translation;
-        String styleKey;
-        int bgColor = DEFAULT_INLINE_BG;
-        int textColor = DEFAULT_INLINE_TEXT;
-        boolean styled = false;
 
         InlineEntry(String key) {
             this.key = key;
@@ -147,6 +135,10 @@ public class SnsAccessibilityService extends AccessibilityService {
         return s == null ? null : (WindowManager) s.getSystemService(WINDOW_SERVICE);
     }
 
+    static boolean isSupportedPackage(String pkg) {
+        return pkg != null && ALLOWED_PACKAGES.contains(pkg);
+    }
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
@@ -169,9 +161,14 @@ public class SnsAccessibilityService extends AccessibilityService {
             }
             return;
         }
-        if (shouldIgnorePackage(pkg)) {
-            // status-bar content changes fire constantly; only clear when another ignored app opens
+        if (!isSupportedPackage(pkg)) {
+            // only clear when another app opens; system/status-bar events are ignored entirely
             if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) clearInline();
+            return;
+        }
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            startNewConversation(pkg);
+            scheduleScan(DEBOUNCE_MS);
             return;
         }
         if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
@@ -180,6 +177,12 @@ public class SnsAccessibilityService extends AccessibilityService {
             return;
         }
         scheduleScan(DEBOUNCE_MS);
+    }
+
+    private void startNewConversation(String pkg) {
+        clearInline();
+        convSeq++;
+        inlineConv = pkg + "#" + convSeq;
     }
 
     private void scheduleScan(long delay) {
@@ -229,20 +232,10 @@ public class SnsAccessibilityService extends AccessibilityService {
         super.onDestroy();
     }
 
-    private boolean shouldIgnorePackage(String pkg) {
-        if (pkg == null || pkg.isEmpty()) return true;
-        String self = getPackageName();
-        return pkg.equals(self)
-                || pkg.equals("com.android.systemui")
-                || pkg.equals("com.android.settings")
-                || pkg.startsWith("com.android.providers");
-    }
-
     private void clearInline() {
-        handler.removeCallbacks(styleRefreshRunnable);
-        handler.removeCallbacks(shotTimeoutRunnable);
-        shotPending = false;
-        if (inlineEntries.isEmpty() && inlinePkg.isEmpty() && !inlineShown) return;
+        boolean hadState = !inlineEntries.isEmpty() || !inlinePkg.isEmpty() || inlineShown;
+        inlineConv = "";
+        if (!hadState) return;
         inlineEntries.clear();
         inlinePkg = "";
         hideInlineVisual();
@@ -292,14 +285,14 @@ public class SnsAccessibilityService extends AccessibilityService {
 
     private TextView createInlineView() {
         TextView tv = new TextView(this);
-        tv.setTextColor(DEFAULT_INLINE_TEXT);
+        tv.setTextColor(INLINE_TEXT_DARK);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         tv.setTypeface(Typeface.DEFAULT);
         tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         tv.setMaxLines(3);
         tv.setEllipsize(TextUtils.TruncateAt.END);
         tv.setPadding(dp(6), dp(2), dp(6), dp(2));
-        tv.setBackground(inlineBg(DEFAULT_INLINE_BG));
+        tv.setBackground(inlineBg(INLINE_BG_LIGHT));
         return tv;
     }
 
@@ -373,6 +366,25 @@ public class SnsAccessibilityService extends AccessibilityService {
         inlineViews.clear();
     }
 
+    private int[] presetStyle(String pkg, boolean fromMe) {
+        if ("com.discord".equals(pkg)) return fromMe ? STYLE_OUT_DISCORD : STYLE_IN_DISCORD;
+        if (!fromMe) return STYLE_IN_LIGHT;
+        if ("com.kakao.talk".equals(pkg)) return STYLE_OUT_KAKAO;
+        if (pkg != null && pkg.startsWith("org.telegram.")) return STYLE_OUT_TELEGRAM;
+        if ("com.instagram.android".equals(pkg)) return STYLE_OUT_INSTAGRAM;
+        return STYLE_OUT_LIGHT;
+    }
+
+    private boolean isFromMe(String pkg, Rect bounds, int screenWidth) {
+        if (LEFT_ALIGNED_PACKAGES.contains(pkg)) {
+            // left-aligned apps: own messages have no avatar gutter
+            return bounds.left <= dp(34);
+        }
+        int leftGap = Math.max(0, bounds.left);
+        int rightGap = Math.max(0, screenWidth - bounds.right);
+        return leftGap > rightGap + dp(8);
+    }
+
     private void scan() {
         AccessibilityNodeInfo root;
         try {
@@ -382,10 +394,15 @@ public class SnsAccessibilityService extends AccessibilityService {
         }
         if (root == null) return;
         String pkg = root.getPackageName() == null ? "" : root.getPackageName().toString();
-        if (pkg.equals(getPackageName()) || shouldIgnorePackage(pkg)) {
+        if (!isSupportedPackage(pkg) || pkg.equals(getPackageName())) {
             clearInline();
             return;
         }
+        if (inlineConv.isEmpty() || !inlineConv.startsWith(pkg + "#")) {
+            convSeq++;
+            inlineConv = pkg + "#" + convSeq;
+        }
+        final String conv = inlineConv;
 
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         List<AccessibilityNodeInfo> leaves = new ArrayList<>();
@@ -406,11 +423,7 @@ public class SnsAccessibilityService extends AccessibilityService {
             lastPartnerLang = partnerLang;
             translatedSeen.clear();
             translationCache.clear();
-            styleCache.clear();
             inFlight.clear();
-            handler.removeCallbacks(styleRefreshRunnable);
-            handler.removeCallbacks(shotTimeoutRunnable);
-            shotPending = false;
             inlineEntries.clear();
             inlinePkg = "";
             hideInlineVisual();
@@ -438,13 +451,12 @@ public class SnsAccessibilityService extends AccessibilityService {
 
             node.getBoundsInScreen(bounds);
             if (bounds.width() <= 0 || bounds.height() <= 0) continue;
-            boolean fromMe = bounds.centerX() > screenWidth * 0.56f;
+            boolean fromMe = isFromMe(pkg, bounds, screenWidth);
 
             String key = pkg + "|" + text;
-            Long prev = seen.get(key);
-            if (prev == null || now - prev >= SEEN_TTL_MS) {
+            if (!seen.containsKey(key)) {
                 seen.put(key, now);
-                ChatLog.add(this, now, pkg, text, fromMe);
+                ChatLog.add(this, now, pkg, conv, text, fromMe, true);
                 added = true;
             }
 
@@ -461,17 +473,9 @@ public class SnsAccessibilityService extends AccessibilityService {
                 InlineEntry entry = inlineEntries.get(cacheKey);
                 if (entry == null) {
                     entry = new InlineEntry(cacheKey);
-                    entry.styleKey = pkg + "|" + (fromMe ? "1" : "0") + "|" + cacheKey;
-                    int[] cachedStyle = styleCache.get(entry.styleKey);
-                    if (cachedStyle != null) {
-                        entry.bgColor = cachedStyle[0];
-                        entry.textColor = cachedStyle[1];
-                        entry.styled = true;
-                    } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                        entry.styled = true;
-                    }
                     inlineEntries.put(cacheKey, entry);
                 }
+                entry.fromMe = fromMe;
                 entry.bounds.set(bounds);
                 String cached = translationCache.get(cacheKey);
                 if (cached != null) {
@@ -492,13 +496,12 @@ public class SnsAccessibilityService extends AccessibilityService {
                     if (e != null) e.translation = clean;
                     if (AssistantPrefs.translateAll(SnsAccessibilityService.this) && finalPkg.equals(inlinePkg)) {
                         renderInline();
-                        refreshStyles();
                     }
                 });
             } else {
                 String transKey = key + "|" + target;
                 Long prevTrans = translatedSeen.get(transKey);
-                if (prevTrans != null && now - prevTrans < SEEN_TTL_MS) continue;
+                if (prevTrans != null && now - prevTrans < TRANSLATED_TTL_MS) continue;
                 translatedSeen.put(transKey, now);
 
                 final String finalText = text;
@@ -513,11 +516,10 @@ public class SnsAccessibilityService extends AccessibilityService {
         if (translateAll) {
             inlineEntries.keySet().retainAll(present);
             renderInline();
-            refreshStyles();
         }
 
         if (added) {
-            RealtimeAnalyzer.TempResult temp = RealtimeAnalyzer.analyzeTemperature(ChatLog.recent(this, 40));
+            RealtimeAnalyzer.TempResult temp = RealtimeAnalyzer.analyzeTemperature(ChatLog.recent(this, conv, 40));
             SnsOverlayService.showLiveState(getApplicationContext(), temp.temperature, temp.icon, temp.label);
         }
     }
@@ -537,13 +539,13 @@ public class SnsAccessibilityService extends AccessibilityService {
         for (Map.Entry<String, InlineEntry> en : inlineEntries.entrySet()) {
             InlineEntry entry = en.getValue();
             if (entry.translation == null || entry.translation.isEmpty()) continue;
-            if (!entry.styled) continue;
             Rect r = entry.bounds;
             if (r.right <= 0 || r.bottom <= 0 || r.left >= screenW || r.top >= screenH) continue;
+            int[] style = presetStyle(inlinePkg, entry.fromMe);
             keys.add(entry.key);
             texts.add(entry.translation);
-            bgColors.add(entry.bgColor);
-            textColors.add(entry.textColor);
+            bgColors.add(style[0]);
+            textColors.add(style[1]);
             rects.add(r.left);
             rects.add(r.top);
             rects.add(r.right);
@@ -560,149 +562,6 @@ public class SnsAccessibilityService extends AccessibilityService {
         inlineSignature = signature;
         inlineShown = true;
         applyInline(keys, texts, bgColors, textColors, bounds);
-    }
-
-    private void refreshStyles() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return;
-        if (inlineEntries.isEmpty()) return;
-        boolean needs = false;
-        for (InlineEntry entry : inlineEntries.values()) {
-            if (!entry.styled && entry.translation != null && !entry.translation.isEmpty()) {
-                needs = true;
-                break;
-            }
-        }
-        if (!needs || shotPending) return;
-        long now = SystemClock.uptimeMillis();
-        long wait = Math.max(0L, SCREENSHOT_MIN_INTERVAL_MS - (now - lastShotAt));
-        shotPending = true;
-        handler.removeCallbacks(styleRefreshRunnable);
-        if (wait > 0) {
-            handler.postDelayed(styleRefreshRunnable, wait);
-            return;
-        }
-        captureStyles();
-    }
-
-    private void captureStyles() {
-        lastShotAt = SystemClock.uptimeMillis();
-        handler.removeCallbacks(shotTimeoutRunnable);
-        handler.postDelayed(shotTimeoutRunnable, 1500);
-        try {
-            takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
-                @Override
-                public void onSuccess(ScreenshotResult screenshot) {
-                    handler.removeCallbacks(shotTimeoutRunnable);
-                    shotPending = false;
-                    Bitmap soft = null;
-                    HardwareBuffer buffer = screenshot.getHardwareBuffer();
-                    try {
-                        ColorSpace cs = screenshot.getColorSpace();
-                        if (cs == null) cs = ColorSpace.get(ColorSpace.Named.SRGB);
-                        Bitmap hw = Bitmap.wrapHardwareBuffer(buffer, cs);
-                        if (hw != null) soft = hw.copy(Bitmap.Config.ARGB_8888, false);
-                    } catch (Exception ignored) {
-                        // fall back to default inline style
-                    } finally {
-                        try {
-                            buffer.close();
-                        } catch (Exception ignored) {
-                            // already closed
-                        }
-                    }
-                    boolean changed = false;
-                    for (InlineEntry e : new ArrayList<>(inlineEntries.values())) {
-                        if (e.styled || e.translation == null || e.translation.isEmpty()) continue;
-                        int[] style = soft != null ? sampleStyle(soft, e.bounds) : new int[]{DEFAULT_INLINE_BG, DEFAULT_INLINE_TEXT};
-                        e.bgColor = style[0];
-                        e.textColor = style[1];
-                        e.styled = true;
-                        if (soft != null && e.styleKey != null) styleCache.put(e.styleKey, style);
-                        changed = true;
-                    }
-                    if (soft != null) lastShot = soft;
-                    if (changed) renderInline();
-                }
-
-                @Override
-                public void onFailure(int errorCode) {
-                    handler.removeCallbacks(shotTimeoutRunnable);
-                    shotPending = false;
-                    applyFallbackStyles();
-                    renderInline();
-                }
-            });
-        } catch (Exception e) {
-            handler.removeCallbacks(shotTimeoutRunnable);
-            shotPending = false;
-            applyFallbackStyles();
-            renderInline();
-        }
-    }
-
-    private int[] sampleStyle(Bitmap bmp, Rect bounds) {
-        int left = Math.max(0, bounds.left);
-        int top = Math.max(0, bounds.top);
-        int right = Math.min(bmp.getWidth(), bounds.right);
-        int bottom = Math.min(bmp.getHeight(), bounds.bottom);
-        if (right - left < 6 || bottom - top < 6) {
-            return new int[]{DEFAULT_INLINE_BG, DEFAULT_INLINE_TEXT};
-        }
-        int insetX = Math.max(2, (right - left) / 10);
-        int insetY = Math.max(2, (bottom - top) / 8);
-        int sx = left + insetX;
-        int ex = right - insetX;
-        int sy = top + insetY;
-        int ey = bottom - insetY;
-        if (ex <= sx) {
-            sx = left;
-            ex = right - 1;
-        }
-        if (ey <= sy) {
-            sy = top;
-            ey = bottom - 1;
-        }
-        int cols = 9;
-        int rows = 5;
-        HashMap<Integer, int[]> buckets = new HashMap<>();
-        for (int row = 0; row < rows; row++) {
-            int y = rows == 1 ? sy : sy + (ey - sy) * row / (rows - 1);
-            y = Math.min(bmp.getHeight() - 1, Math.max(0, y));
-            for (int col = 0; col < cols; col++) {
-                int x = cols == 1 ? sx : sx + (ex - sx) * col / (cols - 1);
-                x = Math.min(bmp.getWidth() - 1, Math.max(0, x));
-                int p = bmp.getPixel(x, y);
-                if (((p >>> 24) & 0xFF) < 200) continue;
-                int bucket = (((p >> 16) & 0xF0) << 4) | ((p >> 8) & 0xF0) | ((p >> 4) & 0x0F);
-                int[] acc = buckets.get(bucket);
-                if (acc == null) {
-                    acc = new int[]{0, 0, 0, 0};
-                    buckets.put(bucket, acc);
-                }
-                acc[0]++;
-                acc[1] += (p >> 16) & 0xFF;
-                acc[2] += (p >> 8) & 0xFF;
-                acc[3] += p & 0xFF;
-            }
-        }
-        int bestCount = 0;
-        int[] best = null;
-        for (int[] acc : buckets.values()) {
-            if (acc[0] > bestCount) {
-                bestCount = acc[0];
-                best = acc;
-            }
-        }
-        int bg = DEFAULT_INLINE_BG;
-        if (best != null && best[0] > 0) {
-            int r = best[1] / best[0];
-            int g = best[2] / best[0];
-            int b = best[3] / best[0];
-            bg = 0xFF000000 | (r << 16) | (g << 8) | b;
-        }
-        double lum = (0.299 * ((bg >> 16) & 0xFF) + 0.587 * ((bg >> 8) & 0xFF) + 0.114 * (bg & 0xFF)) / 255.0;
-        int text = lum > 0.58 ? 0xFF111111 : 0xFFFFFFFF;
-        return new int[]{bg, text};
     }
 
     private void checkTypingTone(AccessibilityNodeInfo root, String pkg) {
@@ -732,6 +591,7 @@ public class SnsAccessibilityService extends AccessibilityService {
 
     private String findEditableText(AccessibilityNodeInfo node, int depth) {
         if (node == null || depth > 24) return null;
+        if (node.isPassword()) return null;
         if (node.isEditable()) {
             CharSequence cs = node.getText();
             if (cs != null) {
@@ -751,6 +611,7 @@ public class SnsAccessibilityService extends AccessibilityService {
 
     private void collect(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out, int depth) {
         if (node == null || depth > 24 || out.size() >= MAX_NODES) return;
+        if (node.isPassword()) return;
         int count = node.getChildCount();
         boolean hasTextChild = false;
         for (int i = 0; i < count; i++) {
@@ -805,16 +666,11 @@ public class SnsAccessibilityService extends AccessibilityService {
     }
 
     private void pruneSeen(long now) {
-        pruneMap(seen, now);
-        pruneMap(translatedSeen, now);
-    }
-
-    private void pruneMap(LinkedHashMap<String, Long> map, long now) {
         List<String> stale = new ArrayList<>();
-        for (Map.Entry<String, Long> e : map.entrySet()) {
-            if (now - e.getValue() > SEEN_TTL_MS) stale.add(e.getKey());
+        for (Map.Entry<String, Long> e : translatedSeen.entrySet()) {
+            if (now - e.getValue() > TRANSLATED_TTL_MS) stale.add(e.getKey());
             else break;
         }
-        for (String k : stale) map.remove(k);
+        for (String k : stale) translatedSeen.remove(k);
     }
 }

@@ -71,6 +71,50 @@ test("parseChatLog는 화자와 시간을 해석한다", () => {
   assert.equal(r.total, 3);
 });
 
+test("부정 표현은 긍정 단어로 세지 않는다", () => {
+  const neg = analyzeRelationship([
+    { fromMe: true, text: "별로 안 좋아", at: at(0) },
+    { fromMe: false, text: "안 좋아해", at: at(1) },
+    { fromMe: true, text: "좋지 않아", at: at(2) },
+    { fromMe: false, text: "전혀 좋아하지 않아", at: at(3) }
+  ]);
+  const pos = analyzeRelationship([
+    { fromMe: true, text: "정말 좋아", at: at(0) },
+    { fromMe: false, text: "나도 좋아해", at: at(1) },
+    { fromMe: true, text: "좋아!", at: at(2) },
+    { fromMe: false, text: "엄청 좋아", at: at(3) }
+  ]);
+  assert.ok(pos.temperature > neg.temperature, `pos=${pos.temperature} neg=${neg.temperature}`);
+  const negWarm = neg.factors.find((f) => f.id === "warm");
+  assert.equal(negWarm.impact, 0);
+});
+
+test("감지 시각(approx) 메시지는 답장 속도와 시작 비율을 반영하지 않는다", () => {
+  const messages = [];
+  for (let i = 0; i < 6; i += 1) {
+    messages.push({ fromMe: i % 2 === 0, text: "안녕 반가워", at: at(i), approx: true });
+  }
+  const r = analyzeRelationship(messages);
+  assert.equal(r.factors.find((f) => f.id === "latency").impact, 0);
+  assert.equal(r.factors.find((f) => f.id === "start").impact, 0);
+  assert.equal(r.confidence, "low");
+  assert.match(r.factors.find((f) => f.id === "latency").detail, /감지한 시각/);
+});
+
+test("욕 한 번으로 차가움 판정이 나오지 않고 친근한 웃음은 벌점을 줄인다", () => {
+  const alone = analyzeRelationship([{ fromMe: false, text: "꺼져", at: at(0) }]);
+  assert.notEqual(alone.label, "차가움");
+  const joking = analyzeRelationship([
+    { fromMe: true, text: "꺼져 ㅋㅋㅋㅋ 사랑해", at: at(0) },
+    { fromMe: false, text: "ㅋㅋㅋㅋ 너도 꺼져 고마워", at: at(1) }
+  ]);
+  const plain = analyzeRelationship([
+    { fromMe: true, text: "꺼져 없어", at: at(0) },
+    { fromMe: false, text: "꺼져 꺼져", at: at(1) }
+  ]);
+  assert.ok(joking.factors.find((f) => f.id === "harsh").impact > plain.factors.find((f) => f.id === "harsh").impact);
+});
+
 test("parseChatLog는 구분자 없는 줄도 상대 메시지로 처리한다", () => {
   const parsed = parseChatLog("그냥 그렇다고\n나: 그래?");
   assert.equal(parsed.length, 2);

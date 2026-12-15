@@ -228,8 +228,10 @@ public class SnsAssistantPlugin extends Plugin {
                 JSObject item = new JSObject();
                 item.put("t", o.optLong("t"));
                 item.put("pkg", o.optString("pkg"));
+                item.put("conv", o.optString("conv"));
                 item.put("text", o.optString("text"));
                 item.put("fromMe", o.optBoolean("fromMe"));
+                item.put("approx", o.optBoolean("approx", false));
                 arr.put(item);
             }
         } catch (Exception ignored) {

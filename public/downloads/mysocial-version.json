@@ -1,9 +1,9 @@
 {
-  "versionCode": 15,
-  "versionName": "5.2.5",
+  "versionCode": 16,
+  "versionName": "5.2.6",
   "url": "/downloads/mysocial.apk",
-  "sha256": "43268544473f538e2c6dbb6f26ae64c2f7ccf4aeb2e0a1821a2f1a555db3eabc",
-  "size": 31074831,
-  "notes": "전체 번역 표시를 원래 말풍선과 같은 색·모양으로 맞춰 타 앱 내용이 번역된 것처럼 표시",
-  "publishedAt": "2026-12-15T04:50:44.229Z"
+  "sha256": "165595c4465773700f20349b9aa633dcd3a8a61af8dd4d71dab99f6f0074e3df",
+  "size": 31078927,
+  "notes": "지원 SNS 앱만 읽도록 화이트리스트 적용, 스크린샷 제거 및 앱별 색상 프리셋, 비밀번호 입력창 제외, 대화방별 기록 분리 및 중복 제거, 톤 엔진·온도계 개선",
+  "publishedAt": "2026-12-15T05:03:29.650Z"
 }

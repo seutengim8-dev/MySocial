@@ -65,54 +65,50 @@ final class RealtimeAnalyzer {
                     "모욕·비하 표현",
                     46,
                     "상대를 평가하는 표현을 빼고, 내가 느낀 점만 말해 보세요. 예: \"그 말은 조금 서운했어.\"",
-                    "멍청|바보|등신|한심|쓸모없|쓰레기|틀딱|급식충|맘충|김치녀|한남|정신병|제정신|재수없|극혐|꺼져|닥쳐|죽어|뒤져|사라져",
-                    "\\b(stupid|idiot|moron|loser|shut up|hate you|dumb)\\b"),
+                    "멍청|바보|등신|한심|쓸모없|쓰레기|틀딱|급식충|맘충|김치녀|정신병|제정신|재수없|극혐|꺼져|닥쳐|뒤져|사라져",
+                    "(?<![가-힣])한남(?![가-힣])",
+                    "(?<![가-힣])죽어(?![가-힣])",
+                    "\\b(stupid|idiot|moron|loser|shut up|hate you|dumb|stfu|kill yourself|you suck|freak)\\b",
+                    "ばか|バカ|アホ|あほ|死ね|しね|消えろ|うざい|ウザい|きもい|キモい|だまれ|黙れ|クソ|くそ",
+                    "笨蛋|白痴|傻瓜|蠢货|智障|去死|闭嘴|滚开|废物|垃圾"),
             new Category(
                     "비난·단정 표현",
                     30,
                     "\"너는 항상\" 같은 단정 대신 구체적인 상황과 부탁을 말해 보세요. 예: \"어제 답이 늦어서 기다렸어.\"",
                     "항상\\s*그래|맨날|또\\s*그래|너\\s*때문|네\\s*탓|당연하(?:잖|지)|뻔한\\s*소리|니가\\s*뭐|네가\\s*뭐|너나\\s*잘|알아서\\s*해|책임져|각오|정신\\s*차려|똑바로\\s*해",
-                    "\\b(you always|you never|your fault|whatever)\\b"),
+                    "\\b(you always|you never|your fault|whatever|nobody cares|your problem)\\b",
+                    "お前のせい|いつもそう|全部お前のせい",
+                    "都怪你|你总是|你从来不|关我什么事"),
             new Category(
                     "명령·압박 어투",
                     22,
                     "\"~해라\" 대신 \"~해 주면 좋겠어\"처럼 부탁하는 형태로 바꿔 보세요.",
                     "(?:^|[\\s.!?])(?:당장|즉시|빨리\\s*해|하지\\s*마|그만해|조용히\\s*해|말\\s*돌려|해라|와라|가라|마라)(?=$|[\\s.!?])",
-                    "\\b(stop it|do it now|right now)\\b"),
-            new Category(
-                    "공격적 말투 (~냐, ~거든, ~잖아)",
-                    18,
-                    "\"~냐/거든/잖아\" 대신 \"~는지 궁금해\", \"~했으면 좋겠어\"로 순화해 보세요.",
-                    "[가-힣](?:냐|거든|잖아|든가|든지|겠냐|겠니|냐고)(?=[\\s.!?~]|$)"),
+                    "\\b(stop it|do it now|right now|get lost)\\b",
+                    "今すぐ|やめろ|止めろ|早くしろ|出て行け",
+                    "你给我|快点做|立刻做|不许"),
             new Category(
                     "비꼼·조롱 신호",
                     14,
-                    "긴 ㅋㅋ/ㅎㅎ나 \"어쩌라고\"는 비꼬는 느낌을 줄 수 있어요.",
-                    "ㅋ{4,}|ㅎ{4,}|ㅋㅋㅋㅋ|어쩌라고|잘났다|대단하시다"),
+                    "\"어쩌라고\", \"잘났다\" 같은 표현은 비꼬는 느낌을 줄 수 있어요.",
+                    "어쩌라고|잘났다|대단하시다|참\\s*잘났"),
             new Category(
                     "과한 강조 (!!!, ???)",
                     12,
                     "느낌표와 물음표는 하나면 충분해요.",
-                    "[!?]{3,}")
+                    "[!?]{3,}|[！？]{3,}")
     };
 
     private static final String[] REWRITE_FROM = new String[] {
             "해라(?=[\\s.!?~]|$)",
-            "하지\\s*마(?=[\\s.!?~]|$)",
-            "거든(?=[\\s.!?~]|$)",
-            "잖아(?=[\\s.!?~]|$)",
-            "냐(?=[\\s.!?~]|$)"
+            "하지\\s*마(?=[\\s.!?~]|$)"
     };
     private static final String[] REWRITE_TO = new String[] {
             "해 줘",
-            "하지 말아 줘",
-            "는데",
-            "는데",
-            "는지 궁금해"
+            "하지 말아 줘"
     };
 
-    private static final Pattern MULTI_PUNCT = Pattern.compile("[!?]{2,}");
-    private static final Pattern MULTI_LAUGH = Pattern.compile("ㅋ{4,}");
+    private static final Pattern MULTI_PUNCT = Pattern.compile("[!?]{2,}|[！？]{2,}");
 
     static ToneResult analyzeTone(String input) {
         String trimmed = input == null ? "" : input.trim();
@@ -173,7 +169,6 @@ final class RealtimeAnalyzer {
             out = Pattern.compile(REWRITE_FROM[i]).matcher(out).replaceAll(Matcher.quoteReplacement(REWRITE_TO[i]));
         }
         out = replaceWithFirst(MULTI_PUNCT, out);
-        out = MULTI_LAUGH.matcher(out).replaceAll("ㅋㅋ");
         return out;
     }
 
@@ -191,10 +186,16 @@ final class RealtimeAnalyzer {
     // ---------- relationship thermometer ----------
 
     private static final Pattern WARM_WORDS = Pattern.compile(
-            "사랑|고마워|고맙|좋아|행복|귀여|멋져|멋있|최고|재밌|재미있|즐거|웃겨|다행|잘했|축하|보고\\s*싶|생각나|예뻐|짱|굿|러브|thank you|thanks|love|nice|great|happy|cute|fun|miss you|awesome|good job",
+            "사랑|고마워|고맙|좋아|행복|귀여|멋져|멋있|최고|재밌|재미있|즐거|웃겨|다행|잘했|축하|보고\\s*싶|생각나|예뻐|짱|굿|러브|ありがとう|嬉しい|好き|素敵|楽しい|사랑해|thank you|thanks|love|nice|great|happy|cute|fun|miss you|awesome|good job",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern COLD_WORDS = Pattern.compile(
-            "싫어|짜증|화나|귀찮|피곤|바빠|나중에|됐어|상관\\s*마|상관없|필요\\s*없|그만해|최악|별로|알아서|hate|annoyed|whatever|don't care|stop it",
+            "싫어|짜증|화나|귀찮|피곤|바빠|나중에|됐어|상관\\s*마|상관없|필요\\s*없|그만해|최악|별로|알아서|嫌い|うるさい|疲れた|最悪|讨厌|烦死|别烦我|hate|annoyed|whatever|don't care|stop it",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern NEG_BEFORE = Pattern.compile(
+            "(?:안|못|별로|전혀|그닥|그리|딱히|not|never|no|don't|dont)\\s*$",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern NEG_AFTER = Pattern.compile(
+            "^\\s*(?:하[지지]\\s*않|지\\s*않|않|안\\s*[해돼되]|아니|아냐|아닌|없|not\\b|n't\\b)",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern EMOJI_RE = Pattern.compile("[\\uD83C-\\uD83E][\\uDC00-\\uDFFF]|[\\u2600-\\u27BF]");
     private static final Pattern LAUGH_RE = Pattern.compile("ㅋ{2,}|ㅎ{2,}|ㅠ{2,}|\\uD83D\\uDE02|\\uD83E\\uDD23|\\uD83D\\uDE2D");
@@ -212,8 +213,10 @@ final class RealtimeAnalyzer {
                 ChatLog.Entry copy = new ChatLog.Entry();
                 copy.t = e.t;
                 copy.pkg = e.pkg;
+                copy.conv = e.conv;
                 copy.text = text;
                 copy.fromMe = e.fromMe;
+                copy.approx = e.approx;
                 messages.add(copy);
             }
         }
@@ -242,12 +245,12 @@ final class RealtimeAnalyzer {
                 lenOtherSum += m.text.length();
             }
             if (QUESTION_RE.matcher(m.text).find()) questionCount++;
-            warmHits += countMatches(WARM_WORDS, m.text);
+            warmHits += countWarmMatches(m.text);
             coldHits += countMatches(COLD_WORDS, m.text);
             emojiHits += countMatches(EMOJI_RE, m.text);
             laughHits += countMatches(LAUGH_RE, m.text);
             harshSum += analyzeTone(m.text).score;
-            if (m.t <= 0) hasTimestamps = false;
+            if (m.t <= 0 || m.approx) hasTimestamps = false;
         }
 
         double balanceRatio = (mine > 0 && theirs > 0)
@@ -298,7 +301,8 @@ final class RealtimeAnalyzer {
         double questions = clamp(qRatio * 24, 0, 8);
         double warm = clamp(warmRate * 30, 0, 10);
         double emoji = clamp(((emojiHits + laughHits * 0.5) / total) * 10, 0, 8);
-        double harsh = -clamp(harshAvg * 0.3, 0, 28);
+        double friendlyShare = Math.min(1.0, (warmHits + laughHits) / (double) total);
+        double harsh = -clamp(harshAvg * 0.15, 0, 14) * (1.0 - 0.5 * friendlyShare);
         double cold = -clamp(coldRate * 15, 0, 8);
 
         double latency = 0;
@@ -341,6 +345,20 @@ final class RealtimeAnalyzer {
         Matcher m = p.matcher(text);
         int n = 0;
         while (m.find()) n++;
+        return n;
+    }
+
+    private static int countWarmMatches(String text) {
+        Matcher m = WARM_WORDS.matcher(text);
+        int n = 0;
+        while (m.find()) {
+            int start = m.start();
+            int end = m.end();
+            String before = text.substring(Math.max(0, start - 6), start);
+            String after = text.substring(end, Math.min(text.length(), end + 6));
+            if (NEG_BEFORE.matcher(before).find() || NEG_AFTER.matcher(after).find()) continue;
+            n++;
+        }
         return n;
     }
 

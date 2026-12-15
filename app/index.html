@@ -55,7 +55,7 @@
         </div>
         <p class="muted">카카오톡·라인·디스코드 등에서 대화를 감지해 자동으로 번역해요. 전체 번역이 켜져 있으면 상대 메시지는 내 언어로, 내 메시지는 상대 언어로 양방향 번역해 화면의 원문 위치에 바로 덮어 보여줘요(플로팅 카드로 화면을 가리지 않아요). 접근성 서비스가 켜져 있으면 실시간 관계 온도와 톤 경고도 함께 알려줘요.</p>
         <label class="switch translate-all-switch"><input type="checkbox" id="toggleTranslateAll"><span><b>전체 번역</b> 자동 ON/OFF</span></label>
-        <p class="hint" id="translateAllHint">전체 번역을 켜면 화면 속 영어 등의 메시지가 원래 말풍선 모양 그대로 내 언어로 바뀌어 보여요.</p>
+        <p class="hint" id="translateAllHint">전체 번역을 켜면 지원 SNS 앱(카톡·라인·디스코드·텔레그램·왓츠앱·인스타그램 등)의 메시지가 말풍선 모양 그대로 내 언어로 바뀌어 보여요. 화면 캡처는 하지 않으며 비밀번호 입력창은 읽지 않아요.</p>
         <div class="row wrap">
           <button class="btn primary" data-action="accessibility" type="button">접근성 서비스 켜기</button>
           <button class="btn ghost" data-action="overlay" type="button">오버레이 권한</button>
@@ -213,7 +213,7 @@
           <span>상대 언어 (자동 번역·음성 인식)</span>
           <select id="setPartnerLang"></select>
         </label>
-        <label class="switch"><input type="checkbox" id="setTranslateAll"><span>전체 번역 (화면 속 모든 메시지를 원래 말풍선 모양 그대로 자동 양방향 번역)</span></label>
+        <label class="switch"><input type="checkbox" id="setTranslateAll"><span>전체 번역 (지원 SNS 앱 메시지를 말풍선 모양 그대로 자동 양방향 번역)</span></label>
         <label class="switch"><input type="checkbox" id="setAutoTranslate"><span>받은 메시지 자동 번역 (전체 번역 OFF일 때)</span></label>
         <label class="switch"><input type="checkbox" id="setTts"><span>음성 통역 결과를 소리로 읽어주기</span></label>
         <label class="switch"><input type="checkbox" id="setToneWarn"><span>톤 경고 사용</span></label>
@@ -230,7 +230,7 @@
         <h2>데이터</h2>
         <p class="muted">대화 기록은 이 기기에만 저장되고 서버로 전송되지 않아요.</p>
         <button class="btn ghost" id="clearLogBtn" type="button">감지된 대화 기록 지우기</button>
-        <p class="hint" id="appVersion">MySocial 5.2.5</p>
+        <p class="hint" id="appVersion">MySocial 5.2.6</p>
         <p class="hint">번역과 분석은 기기에서 처리되고, 대화 기록은 이 기기에만 저장됩니다.</p>
       </div>
     </section>

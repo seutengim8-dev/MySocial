@@ -10,8 +10,10 @@
 
   const tone = typeof module === "object" && module.exports ? require("./tone.js") : root.MS && root.MS.tone;
 
-  const WARM_WORDS = /사랑|고마워|고맙|좋아|행복|귀여|멋져|멋있|최고|재밌|재미있|즐거|웃겨|다행|잘했|축하|보고\s*싶|생각나|예뻐|짱|굿|러브|thanks|thank you|love|nice|great|happy|cute|fun|miss you|awesome|good job/gi;
-  const COLD_WORDS = /싫어|짜증|화나|귀찮|피곤|바빠|나중에|됐어|상관\s*마|상관없|필요\s*없|그만해|최악|별로|알아서|hate|annoyed|whatever|don't care|stop it/gi;
+  const WARM_WORDS = /사랑|고마워|고맙|좋아|행복|귀여|멋져|멋있|최고|재밌|재미있|즐거|웃겨|다행|잘했|축하|보고\s*싶|생각나|예뻐|짱|굿|러브|ありがとう|嬉しい|好き|素敵|楽しい|thanks|thank you|love|nice|great|happy|cute|fun|miss you|awesome|good job/gi;
+  const COLD_WORDS = /싫어|짜증|화나|귀찮|피곤|바빠|나중에|됐어|상관\s*마|상관없|필요\s*없|그만해|최악|별로|알아서|嫌い|うるさい|疲れた|最悪|讨厌|烦死|别烦我|hate|annoyed|whatever|don't care|stop it/gi;
+  const NEG_BEFORE = /(?:안|못|별로|전혀|그닥|그리|딱히|not|never|no|don't|dont)\s*$/i;
+  const NEG_AFTER = /^\s*(?:하[지지]\s*않|지\s*않|않|안\s*[해돼되]|아니|아냐|아닌|없|not\b|n't\b)/i;
   const EMOJI_RE = /\p{Extended_Pictographic}/gu;
   const LAUGH_RE = /ㅋ{2,}|ㅎ{2,}|ㅠ{2,}|😂|🤣|😭/g;
   const QUESTION_RE = /[?？]|(?:뭐|왜|어디|언제|어떻게|어때|할래|있어|없어|맞아|괜찮아|알려줘|말해줘)\s*[.!~]*$/m;
@@ -23,6 +25,23 @@
   function countMatches(text, re) {
     const m = text.match(re);
     return m ? m.length : 0;
+  }
+
+  function isNegated(text, start, end) {
+    const before = text.slice(Math.max(0, start - 6), start);
+    const after = text.slice(end, Math.min(text.length, end + 6));
+    return NEG_BEFORE.test(before) || NEG_AFTER.test(after);
+  }
+
+  function countWarmMatches(text) {
+    const re = new RegExp(WARM_WORDS.source, WARM_WORDS.flags);
+    let n = 0;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      if (!isNegated(text, m.index, m.index + m[0].length)) n += 1;
+      if (m[0].length === 0) re.lastIndex += 1;
+    }
+    return n;
   }
 
   function median(list) {
@@ -48,7 +67,8 @@
       out.push({
         fromMe: m.fromMe === true,
         text,
-        at: Number.isFinite(atNum) && atNum > 0 ? atNum : null
+        at: Number.isFinite(atNum) && atNum > 0 ? atNum : null,
+        approx: m.approx === true
       });
     }
     return out;
@@ -89,7 +109,8 @@
     const mine = me.length;
     const theirs = other.length;
     const hasAnyTime = messages.some((m) => m.at != null);
-    const hasTimestamps = hasAnyTime && messages.every((m) => m.at != null);
+    const anyApprox = messages.some((m) => m.approx);
+    const hasTimestamps = !anyApprox && hasAnyTime && messages.every((m) => m.at != null);
 
     const balanceRatio = mine && theirs ? Math.min(mine, theirs) / Math.max(mine, theirs) : total < 4 ? 0.5 : 0;
     const avgLenMe = mine ? average(me.map((m) => m.text.length)) : 0;
@@ -98,7 +119,7 @@
 
     const questionCount = messages.filter((m) => QUESTION_RE.test(m.text)).length;
     const qRatio = questionCount / total;
-    const warmHits = messages.reduce((sum, m) => sum + countMatches(m.text, WARM_WORDS), 0);
+    const warmHits = messages.reduce((sum, m) => sum + countWarmMatches(m.text), 0);
     const coldHits = messages.reduce((sum, m) => sum + countMatches(m.text, COLD_WORDS), 0);
     const emojiHits = messages.reduce((sum, m) => sum + countMatches(m.text, EMOJI_RE), 0);
     const laughHits = messages.reduce((sum, m) => sum + countMatches(m.text, LAUGH_RE), 0);
@@ -144,11 +165,14 @@
     impacts.questions = clamp(qRatio * 24, 0, 8);
     impacts.warm = clamp(warmRate * 30, 0, 10);
     impacts.emoji = clamp(((emojiHits + laughHits * 0.5) / total) * 10, 0, 8);
-    impacts.harsh = -clamp(harshAvg * 0.3, 0, 28);
+    const friendlyShare = Math.min(1, (warmHits + laughHits) / total);
+    impacts.harsh = -clamp(harshAvg * 0.15, 0, 14) * (1 - 0.5 * friendlyShare);
     impacts.cold = -clamp(coldRate * 15, 0, 8);
 
     let latencyImpact = 0;
-    let latencyDetail = "시간 정보가 없어 반영하지 않았어요.";
+    let latencyDetail = anyApprox
+      ? "화면에서 감지한 시각이라 답장 속도는 반영하지 않았어요."
+      : "시간 정보가 없어 반영하지 않았어요.";
     const replySamples = [mineMedianReply, otherMedianReply].filter((v) => v != null);
     if (hasTimestamps && replySamples.length) {
       const medianReply = average(replySamples);
@@ -162,7 +186,9 @@
     impacts.latency = latencyImpact;
 
     let startImpact = 0;
-    let startDetail = "시간 정보가 없어 반영하지 않았어요.";
+    let startDetail = anyApprox
+      ? "화면에서 감지한 시각이라 대화 시작은 반영하지 않았어요."
+      : "시간 정보가 없어 반영하지 않았어요.";
     let meStartShare = 0.5;
     if (hasTimestamps && sessions >= 2) {
       meStartShare = meStarts / sessions;

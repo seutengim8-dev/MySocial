@@ -108,13 +108,28 @@
 
   function addWebLog(entry) {
     const list = readWebLog();
-    list.push({ t: Date.now(), pkg: entry.pkg || "web", text: String(entry.text || ""), fromMe: !!entry.fromMe });
+    list.push({
+      t: Date.now(),
+      pkg: entry.pkg || "web",
+      conv: entry.conv || entry.pkg || "web",
+      text: String(entry.text || ""),
+      fromMe: !!entry.fromMe,
+      approx: false
+    });
     if (list.length > 400) list.splice(0, list.length - 400);
     try {
       localStorage.setItem(WEB_LOG_KEY, JSON.stringify(list));
     } catch (e) {
       // storage may be unavailable in private mode
     }
+  }
+
+  function entriesForThermo(entries) {
+    const list = (entries || []).filter((e) => e && String(e.text || "").trim());
+    if (!list.length) return [];
+    const lastConv = list[list.length - 1].conv || "";
+    if (!lastConv) return list;
+    return list.filter((e) => (e.conv || "") === lastConv);
   }
 
   function clearWebLog() {
@@ -853,7 +868,7 @@
       : isIOS
         ? "음성 통역으로 감지된 대화가 쌓일 때마다 자동으로 다시 계산돼요. (iOS는 다른 앱 화면을 직접 읽지 못해요)"
         : "접근성 서비스가 카톡·라인·디스코드 메시지를 감지할 때마다 실시간으로 다시 계산하고, 플로팅 창에도 표시해요.";
-    const list = (entries || []).filter((e) => e && String(e.text || "").trim());
+    const list = entriesForThermo(entries);
     if (!list.length) {
       val.textContent = "--°C";
       label.textContent = "대화를 기다리는 중";
@@ -863,7 +878,7 @@
       return;
     }
     const recent = list.slice(-40);
-    const result = thermo.analyzeRelationship(recent.map((e) => ({ fromMe: !!e.fromMe, text: e.text, at: e.t })));
+    const result = thermo.analyzeRelationship(recent.map((e) => ({ fromMe: !!e.fromMe, text: e.text, at: e.t, approx: !!e.approx })));
     val.textContent = `${result.temperature}°C`;
     label.textContent = `${result.icon} ${result.label}`;
     marker.style.left = `${result.temperature}%`;
@@ -908,8 +923,6 @@
       "com.instagram.android": "인스타그램",
       "com.facebook.orca": "메신저",
       "com.facebook.katana": "페이스북",
-      "com.google.android.apps.messaging": "문자",
-      "com.samsung.android.messaging": "문자",
       "com.microsoft.teams": "팀즈",
       "com.Slack": "슬랙",
       "com.nhn.android.band": "밴드",
@@ -1036,7 +1049,7 @@
 
   async function loadThermoFromLog() {
     try {
-      const entries = await getLogEntries();
+      const entries = entriesForThermo(await getLogEntries());
       if (entries.length === 0) {
         toast(!isNative
           ? "기록이 없어요. 문장 통역이나 음성 통역을 사용한 뒤 다시 시도해 주세요."
@@ -1045,7 +1058,7 @@
             : "감지된 대화가 없어요. 접근성 서비스를 켜고 대화한 뒤 다시 시도해 주세요.");
         return;
       }
-      const messages = entries.map((e) => ({ fromMe: !!e.fromMe, text: e.text, at: e.t }));
+      const messages = entries.slice(-40).map((e) => ({ fromMe: !!e.fromMe, text: e.text, at: e.t, approx: !!e.approx }));
       renderThermo(thermo.analyzeRelationship(messages));
       toast(`최근 대화 ${messages.length}개로 측정했어요.`);
     } catch (e) {
