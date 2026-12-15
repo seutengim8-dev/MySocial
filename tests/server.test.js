@@ -132,6 +132,17 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(access, /TYPE_ACCESSIBILITY_OVERLAY/);
     assert.match(access, /ChatLog\.add\(this, now, pkg, conv, text, fromMe, true\)/);
     assert.match(access, /presetStyle/);
+    assert.match(access, /scheduleScrollScan/);
+    assert.match(access, /arrivalLang/);
+    const translation = fs.readFileSync(path.join(javaRoot, "TranslationHelper.java"), "utf8");
+    assert.match(translation, /localizeNumbers/);
+    assert.match(translation, /"만"/);
+    const prefsArrival = fs.readFileSync(path.join(javaRoot, "AssistantPrefs.java"), "utf8");
+    assert.match(prefsArrival, /KEY_ARRIVAL_LANG/);
+    assert.match(prefsArrival, /arrivalLang/);
+    const indexHtml = fs.readFileSync(path.join(__dirname, "..", "app", "index.html"), "utf8");
+    assert.match(indexHtml, /id="setArrivalLang"/);
+    assert.match(indexHtml, /실시간 도착 번역/);
     assert.doesNotMatch(access, /takeScreenshot/);
     assert.doesNotMatch(access, /canTakeScreenshot/);
     assert.doesNotMatch(access, /sampleStyle/);
@@ -139,6 +150,7 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.doesNotMatch(access, /styleCache/);
     assert.doesNotMatch(access, /showAllTranslations/);
     const a11yXml = fs.readFileSync(path.join(__dirname, "..", "android", "app", "src", "main", "res", "xml", "accessibility_service_config.xml"), "utf8");
+    assert.match(a11yXml, /notificationTimeout="50"/);
     assert.doesNotMatch(a11yXml, /canTakeScreenshot/);
     const pkgMatch = a11yXml.match(/android:packageNames="([^"]+)"/);
     assert.ok(pkgMatch, "packageNames whitelist missing");

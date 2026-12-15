@@ -28,6 +28,7 @@
   const DEFAULT_SETTINGS = {
     myLang: "ko",
     partnerLang: "en",
+    arrivalLang: "ko",
     autoTranslate: true,
     translateAll: true,
     tts: true,
@@ -175,6 +176,7 @@
       }
     };
     fill($("setMyLang"), options);
+    fill($("setArrivalLang"), options);
     fill($("setPartnerLang"), options);
     fill($("srcLang"), [{ code: "auto", name: "자동 감지" }, ...options]);
     fill($("dstLang"), options);
@@ -231,6 +233,7 @@
 
   function syncSettingsUI() {
     $("setMyLang").value = state.settings.myLang;
+    $("setArrivalLang").value = state.settings.arrivalLang;
     $("setPartnerLang").value = state.settings.partnerLang;
     const translateAll = !!state.settings.translateAll;
     $("setTranslateAll").checked = translateAll;
@@ -252,6 +255,10 @@
     $("setMyLang").addEventListener("change", () => {
       state.settings.myLang = $("setMyLang").value;
       $("dstLang").value = state.settings.myLang;
+      saveSettings();
+    });
+    $("setArrivalLang").addEventListener("change", () => {
+      state.settings.arrivalLang = $("setArrivalLang").value;
       saveSettings();
     });
     $("setPartnerLang").addEventListener("change", () => {

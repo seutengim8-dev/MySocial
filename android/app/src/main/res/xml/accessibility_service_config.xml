@@ -5,6 +5,6 @@
     android:accessibilityFlags="flagRetrieveInteractiveWindows|flagIncludeNotImportantViews|flagReportViewIds"
     android:canRetrieveWindowContent="true"
     android:description="@string/accessibility_description"
-    android:notificationTimeout="200"
+    android:notificationTimeout="50"
     android:packageNames="com.kakao.talk,jp.naver.line.android,com.discord,org.telegram.messenger,org.telegram.messenger.web,com.whatsapp,com.whatsapp.w4b,com.instagram.android,com.facebook.orca,com.facebook.katana,com.Slack,com.microsoft.teams,com.nhn.android.band"
     android:settingsActivity="com.seutengim8.mysocial.MainActivity" />

@@ -54,6 +54,19 @@ test("Translator API로 자동 감지 번역을 수행한다", async () => {
   }
 });
 
+test("숫자 축약형을 대상 언어 단위로 자연스럽게 바꾼다", () => {
+  const localize = webTranslate.localizeNumbers;
+  assert.equal(localize("500k", "ko"), "50만");
+  assert.equal(localize("1.2M", "ko"), "120만");
+  assert.equal(localize("1B", "ko"), "10억");
+  assert.equal(localize("$500k", "ko"), "50만 달러");
+  assert.equal(localize("500,000", "ko"), "50만");
+  assert.equal(localize("500k", "ja"), "50万");
+  assert.equal(localize("500k", "zh"), "50万");
+  assert.equal(localize("500k", "en"), "500k");
+  assert.equal(localize("500k followers", "ko"), "50만 followers");
+});
+
 test("지원하지 않는 언어 쌍은 한국어 오류를 낸다", async () => {
   globalThis.Translator = {
     availability: async () => "unavailable",

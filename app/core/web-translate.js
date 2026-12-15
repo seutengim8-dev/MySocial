@@ -14,6 +14,62 @@
     pt: ["pt", "pt-PT", "pt-BR"]
   };
   const translators = new Map();
+  const COMPACT_NUMBER = /(?<![0-9.,])([$₩€£¥]?)\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*([kKmMbBtT])(?![A-Za-z])/g;
+  const GROUPED_NUMBER = /(?<![0-9.,])([$₩€£¥]?)(\d{1,3}(?:,\d{3})+)(?![0-9])/g;
+
+  function trimNumber(value) {
+    let s = value.toFixed(2);
+    if (s.includes(".")) s = s.replace(/0+$/, "").replace(/\.$/, "");
+    return s;
+  }
+
+  function currencyLabel(symbol, ko, ja, zh) {
+    if (symbol === "$") return ko ? "달러" : zh ? "美元" : "ドル";
+    if (symbol === "₩") return ko ? "원" : zh ? "韩元" : "ウォン";
+    if (symbol === "€") return ko ? "유로" : zh ? "欧元" : "ユーロ";
+    if (symbol === "£") return ko ? "파운드" : zh ? "英镑" : "ポンド";
+    if (symbol === "¥") return ko ? "엔" : zh ? "元" : "円";
+    return "";
+  }
+
+  function formatLocal(value, currency, ko, ja, zh) {
+    const units = ko ? ["조", "억", "만"] : ja ? ["兆", "億", "万"] : ["兆", "亿", "万"];
+    const divisors = [1e12, 1e8, 1e4];
+    let body;
+    if (value < 10000) {
+      body = trimNumber(value);
+    } else {
+      let idx = 0;
+      while (idx < divisors.length - 1 && value < divisors[idx]) idx += 1;
+      body = trimNumber(value / divisors[idx]) + units[idx];
+    }
+    if (!currency) return body;
+    const label = currencyLabel(currency, ko, ja, zh);
+    if (!label) return body;
+    return ko ? `${body} ${label}` : `${body}${label}`;
+  }
+
+  function localizeNumbers(input, targetOpt) {
+    const text = String(input == null ? "" : input);
+    if (!text) return text;
+    const target = langs.normalize(targetOpt);
+    const ko = target === "ko";
+    const ja = target === "ja";
+    const zh = target === "zh";
+    if (!ko && !ja && !zh) return text;
+    const first = text.replace(COMPACT_NUMBER, (all, currency, raw, unitRaw) => {
+      const base = Number(String(raw).replace(/,/g, ""));
+      if (!Number.isFinite(base)) return all;
+      const unit = String(unitRaw).toLowerCase();
+      const multiplier = unit === "k" ? 1e3 : unit === "m" ? 1e6 : unit === "b" ? 1e9 : 1e12;
+      return formatLocal(base * multiplier, currency, ko, ja, zh);
+    });
+    return first.replace(GROUPED_NUMBER, (all, currency, raw) => {
+      const value = Number(String(raw).replace(/,/g, ""));
+      if (!Number.isFinite(value) || value < 10000) return all;
+      return formatLocal(value, currency, ko, ja, zh);
+    });
+  }
 
   function translatorApi() {
     const api = root.Translator;
@@ -100,8 +156,8 @@
     } catch (e) {
       throw new Error((e && e.message) || "브라우저 내장 번역에 실패했어요.");
     }
-    return { text: out, sourceLang: source, targetLang: target, skipped: false };
+    return { text: localizeNumbers(out, target), sourceLang: source, targetLang: target, skipped: false };
   }
 
-  return { isSupported, translate };
+  return { isSupported, translate, localizeNumbers };
 });

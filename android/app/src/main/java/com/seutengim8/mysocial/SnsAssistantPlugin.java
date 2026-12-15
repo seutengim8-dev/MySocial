@@ -116,6 +116,7 @@ public class SnsAssistantPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("myLang", LanguageUtil.normalize(sp.getString(AssistantPrefs.KEY_MY_LANG, "ko")));
         ret.put("partnerLang", LanguageUtil.normalize(sp.getString(AssistantPrefs.KEY_PARTNER_LANG, "en")));
+        ret.put("arrivalLang", LanguageUtil.normalize(sp.getString(AssistantPrefs.KEY_ARRIVAL_LANG, "ko")));
         ret.put("autoTranslate", sp.getBoolean(AssistantPrefs.KEY_AUTO_TRANSLATE, true));
         ret.put("translateAll", sp.getBoolean(AssistantPrefs.KEY_TRANSLATE_ALL, true));
         ret.put("tts", sp.getBoolean(AssistantPrefs.KEY_TTS, true));
@@ -131,6 +132,9 @@ public class SnsAssistantPlugin extends Plugin {
         }
         if (call.getData().has("partnerLang")) {
             ed.putString(AssistantPrefs.KEY_PARTNER_LANG, LanguageUtil.normalize(call.getString("partnerLang", "en")));
+        }
+        if (call.getData().has("arrivalLang")) {
+            ed.putString(AssistantPrefs.KEY_ARRIVAL_LANG, LanguageUtil.normalize(call.getString("arrivalLang", "ko")));
         }
         if (call.getData().has("autoTranslate")) {
             ed.putBoolean(AssistantPrefs.KEY_AUTO_TRANSLATE, Boolean.TRUE.equals(call.getBoolean("autoTranslate", true)));

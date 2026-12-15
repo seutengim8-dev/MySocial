@@ -9,6 +9,7 @@ final class AssistantPrefs {
     static final String NAME = "sns_assistant";
     static final String KEY_MY_LANG = "myLang";
     static final String KEY_PARTNER_LANG = "partnerLang";
+    static final String KEY_ARRIVAL_LANG = "arrivalLang";
     static final String KEY_AUTO_TRANSLATE = "autoTranslate";
     static final String KEY_TRANSLATE_ALL = "translateAll";
     static final String KEY_TTS = "tts";
@@ -24,6 +25,10 @@ final class AssistantPrefs {
 
     static String partnerLang(Context c) {
         return LanguageUtil.normalize(get(c).getString(KEY_PARTNER_LANG, "en"));
+    }
+
+    static String arrivalLang(Context c) {
+        return LanguageUtil.normalize(get(c).getString(KEY_ARRIVAL_LANG, "ko"));
     }
 
     static boolean autoTranslate(Context c) {

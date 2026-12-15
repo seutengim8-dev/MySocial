@@ -30,8 +30,8 @@ import java.util.Set;
 public class SnsAccessibilityService extends AccessibilityService {
     private static volatile boolean connected = false;
     private static volatile SnsAccessibilityService instance = null;
-    private static final long DEBOUNCE_MS = 320;
-    private static final long SCROLL_DEBOUNCE_MS = 120;
+    private static final long DEBOUNCE_MS = 90;
+    private static final long SCROLL_DEBOUNCE_MS = 70;
     private static final int SEEN_CAP = 400;
     private static final long TRANSLATED_TTL_MS = 60_000;
     private static final int MAX_NODES = 150;
@@ -105,6 +105,7 @@ public class SnsAccessibilityService extends AccessibilityService {
     private boolean lastTranslateAll = true;
     private String lastMyLang = "ko";
     private String lastPartnerLang = "en";
+    private String lastArrivalLang = "ko";
 
     private static final class InlineEntry {
         final String key;
@@ -172,8 +173,11 @@ public class SnsAccessibilityService extends AccessibilityService {
             return;
         }
         if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-            hideInlineVisual();
-            scheduleScan(SCROLL_DEBOUNCE_MS);
+            scheduleScrollScan();
+            return;
+        }
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && isScrollSource(event)) {
+            scheduleScrollScan();
             return;
         }
         scheduleScan(DEBOUNCE_MS);
@@ -183,6 +187,42 @@ public class SnsAccessibilityService extends AccessibilityService {
         clearInline();
         convSeq++;
         inlineConv = pkg + "#" + convSeq;
+    }
+
+    private boolean isScrollSource(AccessibilityEvent event) {
+        AccessibilityNodeInfo node = null;
+        try {
+            node = event.getSource();
+        } catch (Exception ignored) {
+            // source unavailable
+        }
+        int hops = 0;
+        while (node != null && hops < 8) {
+            if (node.isScrollable()) return true;
+            CharSequence cls = node.getClassName();
+            String name = cls == null ? "" : cls.toString();
+            if (name.contains("RecyclerView") || name.contains("ListView")
+                    || name.contains("GridView") || name.contains("ScrollView")) {
+                return true;
+            }
+            try {
+                node = node.getParent();
+            } catch (Exception ignored) {
+                return false;
+            }
+            hops++;
+        }
+        return false;
+    }
+
+    private void scheduleScrollScan() {
+        // hide immediately so stale translations never trail behind a scroll,
+        // then re-scan once scrolling pauses
+        hideInlineVisual();
+        handler.removeCallbacks(scanRunnable);
+        scanScheduled = true;
+        pendingDelay = SCROLL_DEBOUNCE_MS;
+        handler.postDelayed(scanRunnable, SCROLL_DEBOUNCE_MS);
     }
 
     private void scheduleScan(long delay) {
@@ -276,10 +316,10 @@ public class SnsAccessibilityService extends AccessibilityService {
         }
     }
 
-    private GradientDrawable inlineBg(int color) {
+    private GradientDrawable inlineBg(int color, int radiusPx) {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(color);
-        bg.setCornerRadius(dp(18));
+        bg.setCornerRadius(Math.max(dp(6), radiusPx));
         return bg;
     }
 
@@ -289,10 +329,12 @@ public class SnsAccessibilityService extends AccessibilityService {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         tv.setTypeface(Typeface.DEFAULT);
         tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        tv.setMaxLines(3);
+        tv.setIncludeFontPadding(false);
+        tv.setLineSpacing(0, 1.08f);
+        tv.setMaxLines(12);
         tv.setEllipsize(TextUtils.TruncateAt.END);
-        tv.setPadding(dp(6), dp(2), dp(6), dp(2));
-        tv.setBackground(inlineBg(INLINE_BG_LIGHT));
+        tv.setPadding(dp(8), dp(3), dp(8), dp(3));
+        tv.setBackground(inlineBg(INLINE_BG_LIGHT, dp(18)));
         return tv;
     }
 
@@ -323,6 +365,7 @@ public class SnsAccessibilityService extends AccessibilityService {
         }
         int screenW = getResources().getDisplayMetrics().widthPixels;
         int screenH = getResources().getDisplayMetrics().heightPixels;
+        float density = getResources().getDisplayMetrics().density;
         int[] origin = new int[2];
         inlineLayer.getLocationOnScreen(origin);
         for (int i = 0; i < n; i++) {
@@ -333,22 +376,34 @@ public class SnsAccessibilityService extends AccessibilityService {
                 inlineLayer.addView(tv);
                 inlineViews.put(key, tv);
             }
-            tv.setText(texts.get(i));
-            tv.setTextColor(textColors.get(i));
-            tv.setBackground(inlineBg(bgColors.get(i)));
             int rawLeft = bounds[i * 4];
             int rawTop = bounds[i * 4 + 1];
             int rawRight = bounds[i * 4 + 2];
             int rawBottom = bounds[i * 4 + 3];
-            int left = Math.max(0, rawLeft - origin[0]);
-            int top = Math.max(0, rawTop - origin[1]);
+            int origH = Math.max(dp(22), rawBottom - rawTop);
             int origW = Math.max(dp(32), rawRight - rawLeft);
-            int maxW = Math.max(dp(48), screenW - left - dp(2));
-            int width = Math.min(origW, maxW);
+            float heightDp = origH / density;
+            float textSp = Math.max(12f, Math.min(16.5f, heightDp * 0.40f));
+            tv.setText(texts.get(i));
+            tv.setTextColor(textColors.get(i));
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
+            tv.setBackground(inlineBg(bgColors.get(i), Math.min(dp(20), Math.max(dp(8), origH / 2))));
+            boolean rightAligned = rawLeft > screenW - rawRight + dp(8);
+            int left;
+            int width;
+            if (rightAligned) {
+                int rightEdge = Math.max(0, rawRight - origin[0]);
+                int desired = Math.max(origW, dp(64));
+                width = Math.min(desired, Math.max(origW, rightEdge));
+                left = Math.max(0, rightEdge - width);
+            } else {
+                left = Math.max(0, rawLeft - origin[0]);
+                width = Math.min(Math.max(origW, dp(64)), Math.max(dp(48), screenW - left - dp(2)));
+            }
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT);
             lp.leftMargin = left;
-            lp.topMargin = Math.min(top, Math.max(0, screenH - dp(24)));
-            tv.setMinHeight(Math.max(dp(24), rawBottom - rawTop));
+            lp.topMargin = Math.min(Math.max(0, rawTop - origin[1]), Math.max(0, screenH - dp(24)));
+            tv.setMinHeight(origH);
             tv.setLayoutParams(lp);
         }
     }
@@ -412,15 +467,18 @@ public class SnsAccessibilityService extends AccessibilityService {
 
         String myLang = AssistantPrefs.myLang(this);
         String partnerLang = AssistantPrefs.partnerLang(this);
+        String arrivalLang = AssistantPrefs.arrivalLang(this);
         boolean autoTranslate = AssistantPrefs.autoTranslate(this);
         boolean translateAll = AssistantPrefs.translateAll(this);
         Rect bounds = new Rect();
         boolean added = false;
 
-        if (translateAll != lastTranslateAll || !myLang.equals(lastMyLang) || !partnerLang.equals(lastPartnerLang)) {
+        if (translateAll != lastTranslateAll || !myLang.equals(lastMyLang) || !partnerLang.equals(lastPartnerLang)
+                || !arrivalLang.equals(lastArrivalLang)) {
             lastTranslateAll = translateAll;
             lastMyLang = myLang;
             lastPartnerLang = partnerLang;
+            lastArrivalLang = arrivalLang;
             translatedSeen.clear();
             translationCache.clear();
             inFlight.clear();
@@ -461,7 +519,7 @@ public class SnsAccessibilityService extends AccessibilityService {
             }
 
             if (!translateAll && (!autoTranslate || fromMe)) continue;
-            String target = translateAll && fromMe ? partnerLang : myLang;
+            String target = fromMe ? (translateAll ? partnerLang : myLang) : arrivalLang;
             if (target == null || target.isEmpty()) continue;
             String detected = LanguageUtil.detect(text, LanguageUtil.isLatin(partnerLang) ? partnerLang : "en");
             if (detected == null || detected.equals(target)) continue;
