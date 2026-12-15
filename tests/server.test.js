@@ -123,11 +123,15 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(prefs, /boolean translateAll/);
     const access = fs.readFileSync(path.join(javaRoot, "SnsAccessibilityService.java"), "utf8");
     assert.match(access, /AssistantPrefs\.translateAll/);
-    assert.match(access, /showAllTranslations/);
+    assert.match(access, /applyInline/);
+    assert.match(access, /renderInline/);
     assert.match(access, /isScrollable/);
+    assert.match(access, /TYPE_ACCESSIBILITY_OVERLAY/);
+    assert.doesNotMatch(access, /showAllTranslations/);
     const overlay = fs.readFileSync(path.join(javaRoot, "SnsOverlayService.java"), "utf8");
-    assert.match(overlay, /ACTION_SHOW_ALL/);
-    assert.match(overlay, /전체 번역/);
+    assert.match(overlay, /ACTION_SHOW/);
+    assert.doesNotMatch(overlay, /ACTION_SHOW_INLINE/);
+    assert.doesNotMatch(overlay, /showAllTranslations/);
   });
 
   await t.test("경로 traversal을 막는다", async () => {

@@ -1,9 +1,9 @@
 {
-  "versionCode": 13,
-  "versionName": "5.2.3",
+  "versionCode": 14,
+  "versionName": "5.2.4",
   "url": "/downloads/mysocial.apk",
-  "sha256": "061cb6992ac9f142fe6ebecee36b2a988983847b4df7a2a1e3ef22ab854d8ff5",
-  "size": 31070735,
-  "notes": "전체 번역 자동 ON/OFF 추가: 상대·내 메시지 양방향 자동 번역 및 최근 번역 모아보기 카드",
-  "publishedAt": "2026-12-15T03:59:59.524Z"
+  "sha256": "2ea9a72d38e81a81e53f93c5756d7030d791f455e984e331b7a836cbc8762173",
+  "size": 31074831,
+  "notes": "전체 번역을 플로팅 카드 대신 화면 원문 자리에 바로 덮어 표시(화면을 가리지 않음)",
+  "publishedAt": "2026-12-15T04:31:07.298Z"
 }
