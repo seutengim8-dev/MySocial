@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <permission
+        android:name="com.seutengim8.mysocial.HOOK_BRIDGE"
+        android:protectionLevel="normal" />
+
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
@@ -40,6 +44,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <provider
+            android:name=".HookBridgeProvider"
+            android:authorities="com.seutengim8.mysocial.hook"
+            android:exported="true"
+            android:permission="com.seutengim8.mysocial.HOOK_BRIDGE" />
 
         <service
             android:name=".SnsAccessibilityService"

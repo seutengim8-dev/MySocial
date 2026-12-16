@@ -203,6 +203,33 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.doesNotMatch(prefs, /KEY_AUTO_TRANSLATE/);
     assert.doesNotMatch(indexHtml, /setAutoTranslate/);
     assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "..", "app", "app.js"), "utf8"), /setAutoTranslate|autoTranslate/);
+    // LSPosed hook module bridge
+    assert.match(manifest, /HookBridgeProvider/);
+    assert.match(manifest, /HOOK_BRIDGE/);
+    const bridge = fs.readFileSync(path.join(javaRoot, "HookBridgeProvider.java"), "utf8");
+    assert.match(bridge, /"config"/);
+    assert.match(bridge, /"translate"/);
+    assert.match(bridge, /AssistantPrefs\.translateAll/);
+    const hookRoot = path.join(__dirname, "..", "xposed", "hook", "src", "main");
+    const hookManifest = fs.readFileSync(path.join(hookRoot, "AndroidManifest.xml"), "utf8");
+    assert.match(hookManifest, /xposedmodule/);
+    assert.match(hookManifest, /xposedscope/);
+    assert.match(hookManifest, /HOOK_BRIDGE/);
+    assert.match(fs.readFileSync(path.join(hookRoot, "assets", "xposed_init"), "utf8"), /HookEntry/);
+    const hookEntry = fs.readFileSync(path.join(hookRoot, "java", "com", "seutengim8", "mysocial", "hook", "HookEntry.java"), "utf8");
+    assert.match(hookEntry, /onPause/);
+    assert.match(hookEntry, /restoreAll/);
+    assert.match(hookEntry, /onResume/);
+    assert.match(hookEntry, /reapplyAll/);
+    assert.match(hookEntry, /content:\/\/com\.seutengim8\.mysocial\.hook/);
+    const scopeXml = fs.readFileSync(path.join(hookRoot, "res", "values", "arrays.xml"), "utf8");
+    const scopePkgs = (scopeXml.match(/<item>[^<]+<\/item>/g) || []).map((s) => s.replace(/<\/?item>/g, "").trim()).sort();
+    assert.deepEqual(scopePkgs, xmlPkgs);
+    const hookScopeMatch = hookEntry.match(/SCOPE\s*=\s*new HashSet<>\(Arrays\.asList\(([\s\S]*?)\)\);/);
+    assert.ok(hookScopeMatch, "HookEntry SCOPE list missing");
+    const hookPkgs = (hookScopeMatch[1].match(/"[^"]+"/g) || []).map((s) => s.replace(/"/g, "")).sort();
+    assert.deepEqual(hookPkgs, xmlPkgs);
+    assert.equal(xmlPkgs.some((p) => /bank|messaging|sms/i.test(p)), false);
   });
 
   await t.test("경로 traversal을 막는다", async () => {

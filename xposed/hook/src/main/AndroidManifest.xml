@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="com.seutengim8.mysocial.HOOK_BRIDGE" />
+
+    <application
+        android:allowBackup="false"
+        android:label="MySocial 번역 훅"
+        android:theme="@android:style/Theme.Material.Light">
+
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="SNS 앱 말풍선의 원문을 번역문으로 직접 바꿉니다. (루팅 + LSPosed 필요, 다른 앱을 열면 자동으로 원복/일시정지)" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="82" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
+
+        <activity
+            android:name=".InfoActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

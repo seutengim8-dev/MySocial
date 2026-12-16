@@ -22,3 +22,8 @@ coverage/
 
 # Firebase Android client config (local only)
 android/app/google-services.json
+
+xposed/.gradle/
+xposed/build/
+xposed/hook/build/
+xposed/local.properties

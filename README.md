@@ -44,6 +44,14 @@ iOS는 다른 앱 화면을 읽거나 전역 오버레이를 띄울 수 없어�
 - 앱을 열면 통역 탭의 '실시간 관계 온도' 카드가 3초마다 기록을 다시 읽어 최신 온도를 보여준다.
 - iOS와 PC 브라우저는 다른 앱의 화면을 읽을 수 없으므로(운영체제 샌드박스), 화면 자동 감지·입력 중 톤 경고는 Android 전용이다.
 
+## LSPosed 훅 모듈 (루팅 기기 전용)
+
+- `xposed/`는 루팅 + LSPosed 기기에서 다른 앱 말풍선의 원문 텍스트를 번역문으로 **실제 교체**하는 선택 모듈이다(일반 APK 권한으로는 불가능한 영역).
+- GitHub Releases의 `hook-latest` 태그(`mysocial-hook.apk`)로 배포하며, LSPosed에서 모듈을 켜고 범위(카카오톡·라인·디스코드·텔레그램·왓츠앱·인스타그램·페이스북·Slack·Teams·밴드)를 선택해 사용한다.
+- 번역과 설정은 MySocial 앱의 온디바이스 번역을 `HookBridgeProvider`(`content://com.seutengim8.mysocial.hook`, 일반 권한 `HOOK_BRIDGE`)로 호출해 그대로 사용한다. 서버 전송 없음.
+- 대상 앱 Activity가 `onPause`되면(은행 앱 등 다른 앱으로 전환) 훅이 자동으로 일시정지되고 원문을 복원하며, `onResume` 때 다시 번역한다. 뱅킹·결제 패키지는 모듈 범위에 포함되지 않는다.
+- TextView 계열 말풍선만 지원(Compose 기반 화면은 후속 과제). 앱 업데이트로 내부 구조가 바뀌면 훅이 깨질 수 있다.
+
 ## 실행
 
 ```bash

@@ -1,0 +1,64 @@
+name: Build LSPosed hook module
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "xposed/**"
+      - ".github/workflows/build-hook.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build hook module APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-34 build-tools;34.0.0
+
+      - name: Build hook module
+        run: bash android/gradlew --no-daemon -p xposed :hook:assembleDebug
+
+      - name: Prepare APK
+        run: |
+          APK="xposed/hook/build/outputs/apk/debug/hook-debug.apk"
+          test -s "$APK"
+          cp "$APK" mysocial-hook.apk
+          ls -la mysocial-hook.apk
+
+      - name: Upload hook artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mysocial-hook-apk
+          path: mysocial-hook.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="hook-latest"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" mysocial-hook.apk --clobber
+          else
+            gh release create "$TAG" mysocial-hook.apk \
+              --title "MySocial 번역 훅 (LSPosed module)" \
+              --notes "루팅 + LSPosed 기기 전용 훅 모듈 APK입니다. LSPosed에서 'MySocial 번역 훅'을 켜고 범위에 카카오톡 등을 선택하세요. MySocial 앱(5.3.2 이상)도 설치되어 있어야 하며, 다른 앱(은행 앱 포함)으로 전환하면 훅이 자동으로 일시정지되고 원문을 복원합니다." \
+              --prerelease
+          fi
