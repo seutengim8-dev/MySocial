@@ -191,9 +191,16 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(privacy, /스크린샷/);
     assert.match(privacy, /허용 목록/);
     const overlay = fs.readFileSync(path.join(javaRoot, "SnsOverlayService.java"), "utf8");
-    assert.match(overlay, /ACTION_SHOW/);
-    assert.doesNotMatch(overlay, /ACTION_SHOW_INLINE/);
+    assert.match(overlay, /ACTION_LIVE/);
+    assert.doesNotMatch(overlay, /ACTION_SHOW/);
+    assert.doesNotMatch(overlay, /showTranslation/);
     assert.doesNotMatch(overlay, /showAllTranslations/);
+    assert.doesNotMatch(access, /showTranslation/);
+    assert.doesNotMatch(access, /translatedSeen/);
+    assert.doesNotMatch(access, /autoTranslate/);
+    assert.doesNotMatch(prefs, /KEY_AUTO_TRANSLATE/);
+    assert.doesNotMatch(indexHtml, /setAutoTranslate/);
+    assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "..", "app", "app.js"), "utf8"), /setAutoTranslate|autoTranslate/);
   });
 
   await t.test("경로 traversal을 막는다", async () => {

@@ -29,7 +29,6 @@
     myLang: "ko",
     partnerLang: "en",
     arrivalLang: "ko",
-    autoTranslate: true,
     translateAll: true,
     allowOtherApps: false,
     tts: true,
@@ -229,7 +228,7 @@
     }
     hint.textContent = on
       ? "ON: 화면에 보이는 상대·내 메시지의 원문 자리에 원래 말풍선과 같은 색·모양으로 번역문이 바로 표시돼요. (예: 영어 메시지가 한국어로 자동 번역)"
-      : "OFF: 화면 자동 번역을 멈추고, 아래 '받은 메시지 자동 번역' 설정만 동작해요.";
+      : "OFF: 화면 자동 번역을 멈춰요. 톤 경고와 실시간 관계 온도만 동작해요.";
   }
 
   function syncSettingsUI() {
@@ -239,7 +238,6 @@
     const translateAll = !!state.settings.translateAll;
     $("setTranslateAll").checked = translateAll;
     if ($("toggleTranslateAll")) $("toggleTranslateAll").checked = translateAll;
-    $("setAutoTranslate").checked = !!state.settings.autoTranslate;
     $("setAllowOtherApps").checked = !!state.settings.allowOtherApps;
     $("setTts").checked = !!state.settings.tts;
     $("setToneWarn").checked = !!state.settings.toneWarn;
@@ -276,10 +274,6 @@
         setTranslateAll($("toggleTranslateAll").checked, true);
       });
     }
-    $("setAutoTranslate").addEventListener("change", () => {
-      state.settings.autoTranslate = $("setAutoTranslate").checked;
-      saveSettings();
-    });
     $("setAllowOtherApps").addEventListener("change", () => {
       state.settings.allowOtherApps = $("setAllowOtherApps").checked;
       saveSettings();

@@ -99,9 +99,6 @@ public class SnsAssistantPlugin: CAPPlugin, CAPBridgedPlugin {
         if let partnerLang = call.getString("partnerLang") {
             defaults.set(LanguageUtil.normalize(partnerLang), forKey: "partnerLang")
         }
-        if let autoTranslate = call.getBool("autoTranslate") {
-            defaults.set(autoTranslate, forKey: "autoTranslate")
-        }
         if let translateAll = call.getBool("translateAll") {
             defaults.set(translateAll, forKey: "translateAll")
         }

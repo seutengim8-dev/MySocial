@@ -32,13 +32,10 @@ import java.util.Map;
 public class SnsOverlayService extends Service {
     private static final String CHANNEL_ID = "mysocial_overlay";
     private static final int NOTIF_ID = 4201;
-    private static final String ACTION_SHOW = "com.seutengim8.mysocial.action.OVERLAY_SHOW";
     private static final String ACTION_LIVE = "com.seutengim8.mysocial.action.OVERLAY_LIVE";
     private static final String ACTION_TONE = "com.seutengim8.mysocial.action.OVERLAY_TONE";
     private static final String ACTION_TONE_CLEAR = "com.seutengim8.mysocial.action.OVERLAY_TONE_CLEAR";
     private static final String EXTRA_PKG = "pkg";
-    private static final String EXTRA_ORIGINAL = "original";
-    private static final String EXTRA_TRANSLATED = "translated";
     private static final String EXTRA_TEMP = "temp";
     private static final String EXTRA_ICON = "icon";
     private static final String EXTRA_LABEL = "label";
@@ -83,20 +80,6 @@ public class SnsOverlayService extends Service {
     private String lastTempLabel = "미지근함";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable hideRunnable = this::hideCard;
-
-    public static void showTranslation(Context ctx, String pkg, String original, String translated) {
-        try {
-            Intent i = new Intent(ctx, SnsOverlayService.class);
-            i.setAction(ACTION_SHOW);
-            i.putExtra(EXTRA_PKG, pkg);
-            i.putExtra(EXTRA_ORIGINAL, original);
-            i.putExtra(EXTRA_TRANSLATED, translated);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i);
-            else ctx.startService(i);
-        } catch (Exception ignored) {
-            // overlay is optional
-        }
-    }
 
     public static void showLiveState(Context ctx, int temp, String icon, String label) {
         try {
@@ -172,22 +155,7 @@ public class SnsOverlayService extends Service {
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
         if (intent != null) {
             String action = intent.getAction();
-            if (ACTION_SHOW.equals(action)) {
-                String pkg = intent.getStringExtra(EXTRA_PKG);
-                String original = intent.getStringExtra(EXTRA_ORIGINAL);
-                String translated = intent.getStringExtra(EXTRA_TRANSLATED);
-                if (original == null) original = "";
-                if (translated == null) translated = "";
-                if (Settings.canDrawOverlays(this)) {
-                    ensureCard();
-                    if (cardView == null) return START_STICKY;
-                    cardMode = "translation";
-                    headerView.setText("MySocial 통역 · " + appLabel(pkg));
-                    translatedView.setText(translated);
-                    originalView.setText(original);
-                    showCard();
-                }
-            } else if (ACTION_LIVE.equals(action)) {
+            if (ACTION_LIVE.equals(action)) {
                 hasTemp = true;
                 lastTemp = intent.getIntExtra(EXTRA_TEMP, 50);
                 String icon = intent.getStringExtra(EXTRA_ICON);
@@ -392,7 +360,7 @@ public class SnsOverlayService extends Service {
             if (cardVisible) hideCard();
             else {
                 ensureCard();
-                if (!"tone".equals(cardMode) && !"translation".equals(cardMode)) {
+                if (!"tone".equals(cardMode)) {
                     cardMode = "idle";
                     headerView.setText("MySocial 실시간 관계 온도");
                     translatedView.setText(tempLine());

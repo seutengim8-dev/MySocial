@@ -35,7 +35,6 @@ public class SnsAccessibilityService extends AccessibilityService {
     private static final long DEBOUNCE_MS = 90;
     private static final long SCROLL_DEBOUNCE_MS = 100;
     private static final int SEEN_CAP = 400;
-    private static final long TRANSLATED_TTL_MS = 60_000;
     private static final int MAX_NODES = 150;
     private static final int TRANSLATION_CACHE_CAP = 300;
     private static final int INLINE_BG_LIGHT = 0xFFFFFFFF;
@@ -74,12 +73,6 @@ public class SnsAccessibilityService extends AccessibilityService {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final LinkedHashMap<String, Long> seen = new LinkedHashMap<String, Long>(64, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
-            return size() > SEEN_CAP;
-        }
-    };
-    private final LinkedHashMap<String, Long> translatedSeen = new LinkedHashMap<String, Long>(64, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
             return size() > SEEN_CAP;
@@ -599,12 +592,10 @@ public class SnsAccessibilityService extends AccessibilityService {
         List<AccessibilityNodeInfo> leaves = new ArrayList<>();
         collect(root, leaves, 0);
         long now = System.currentTimeMillis();
-        pruneSeen(now);
 
         String myLang = AssistantPrefs.myLang(this);
         String partnerLang = AssistantPrefs.partnerLang(this);
         String arrivalLang = AssistantPrefs.arrivalLang(this);
-        boolean autoTranslate = AssistantPrefs.autoTranslate(this);
         boolean translateAll = AssistantPrefs.translateAll(this);
         Rect bounds = new Rect();
         boolean added = false;
@@ -615,7 +606,6 @@ public class SnsAccessibilityService extends AccessibilityService {
             lastMyLang = myLang;
             lastPartnerLang = partnerLang;
             lastArrivalLang = arrivalLang;
-            translatedSeen.clear();
             translationCache.clear();
             inFlight.clear();
             inlineEntries.clear();
@@ -633,7 +623,7 @@ public class SnsAccessibilityService extends AccessibilityService {
             inlinePkg = pkg;
             hideInlineVisual();
         }
-        Set<String> present = translateAll ? new HashSet<String>() : null;
+        Set<String> present = new HashSet<>();
 
         if (snsApp) checkTypingTone(root, pkg);
 
@@ -657,57 +647,43 @@ public class SnsAccessibilityService extends AccessibilityService {
                 }
             }
 
-            if (!translateAll && (!autoTranslate || fromMe)) continue;
-            String target = fromMe ? (translateAll ? partnerLang : myLang) : arrivalLang;
+            if (!translateAll) continue;
+            String target = fromMe ? partnerLang : arrivalLang;
             if (target == null || target.isEmpty()) continue;
             String detected = LanguageUtil.detect(text, LanguageUtil.isLatin(partnerLang) ? partnerLang : "en");
             if (detected == null || detected.equals(target)) continue;
             if (!LanguageUtil.isSupported(detected) || !LanguageUtil.isSupported(target)) continue;
 
-            if (translateAll) {
-                final String cacheKey = text + "|" + target;
-                present.add(cacheKey);
-                InlineEntry entry = inlineEntries.get(cacheKey);
-                if (entry == null) {
-                    entry = new InlineEntry(cacheKey);
-                    inlineEntries.put(cacheKey, entry);
-                }
-                entry.fromMe = fromMe;
-                entry.bounds.set(bounds);
-                String cached = translationCache.get(cacheKey);
-                if (cached != null) {
-                    entry.translation = cached;
-                    continue;
-                }
-                if (inFlight.contains(cacheKey)) continue;
-                inFlight.add(cacheKey);
-                final String finalText = text;
-                final String finalPkg = pkg;
-                TranslationHelper.translate(text, detected, target, (translated, src, error) -> {
-                    inFlight.remove(cacheKey);
-                    if (error != null || translated == null) return;
-                    String clean = translated.trim();
-                    if (clean.isEmpty() || clean.equals(finalText.trim())) return;
-                    translationCache.put(cacheKey, clean);
-                    InlineEntry e = inlineEntries.get(cacheKey);
-                    if (e != null) e.translation = clean;
-                    if (AssistantPrefs.translateAll(SnsAccessibilityService.this) && finalPkg.equals(inlinePkg)) {
-                        scheduleRender();
-                    }
-                });
-            } else {
-                String transKey = pkg + "|" + text + "|" + target;
-                Long prevTrans = translatedSeen.get(transKey);
-                if (prevTrans != null && now - prevTrans < TRANSLATED_TTL_MS) continue;
-                translatedSeen.put(transKey, now);
-
-                final String finalText = text;
-                TranslationHelper.translate(text, detected, target, (translated, src, error) -> {
-                    if (error != null || translated == null) return;
-                    if (translated.trim().equals(finalText.trim())) return;
-                    SnsOverlayService.showTranslation(getApplicationContext(), pkg, finalText, translated);
-                });
+            final String cacheKey = text + "|" + target;
+            present.add(cacheKey);
+            InlineEntry entry = inlineEntries.get(cacheKey);
+            if (entry == null) {
+                entry = new InlineEntry(cacheKey);
+                inlineEntries.put(cacheKey, entry);
             }
+            entry.fromMe = fromMe;
+            entry.bounds.set(bounds);
+            String cached = translationCache.get(cacheKey);
+            if (cached != null) {
+                entry.translation = cached;
+                continue;
+            }
+            if (inFlight.contains(cacheKey)) continue;
+            inFlight.add(cacheKey);
+            final String finalText = text;
+            final String finalPkg = pkg;
+            TranslationHelper.translate(text, detected, target, (translated, src, error) -> {
+                inFlight.remove(cacheKey);
+                if (error != null || translated == null) return;
+                String clean = translated.trim();
+                if (clean.isEmpty() || clean.equals(finalText.trim())) return;
+                translationCache.put(cacheKey, clean);
+                InlineEntry e = inlineEntries.get(cacheKey);
+                if (e != null) e.translation = clean;
+                if (AssistantPrefs.translateAll(SnsAccessibilityService.this) && finalPkg.equals(inlinePkg)) {
+                    scheduleRender();
+                }
+            });
         }
 
         if (translateAll) {
@@ -863,14 +839,5 @@ public class SnsAccessibilityService extends AccessibilityService {
         if (text.matches("^\\d{4}[.\\-/]\\d{1,2}[.\\-/]\\d{1,2}.*$")) return false;
         if (text.equals("읽음") || text.equals("전송") || text.equals("전송 중") || text.equals("편집")) return false;
         return true;
-    }
-
-    private void pruneSeen(long now) {
-        List<String> stale = new ArrayList<>();
-        for (Map.Entry<String, Long> e : translatedSeen.entrySet()) {
-            if (now - e.getValue() > TRANSLATED_TTL_MS) stale.add(e.getKey());
-            else break;
-        }
-        for (String k : stale) translatedSeen.remove(k);
     }
 }
