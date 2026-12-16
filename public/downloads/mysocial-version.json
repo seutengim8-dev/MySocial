@@ -1,9 +1,9 @@
 {
-  "versionCode": 17,
-  "versionName": "5.2.7",
+  "versionCode": 18,
+  "versionName": "5.2.8",
   "url": "/downloads/mysocial.apk",
-  "sha256": "ffac3b945baa3acbcb4e3f44624bd1dd91d0fd5b0ed4b2518ec521f510d79070",
+  "sha256": "1a1a78a4745703893abce56869427a88554d108de98a4eb3aa2cfd332151353d",
   "size": 31078927,
-  "notes": "번역 오버레이 자연스러움·스크롤 즉시 추적 개선, 500k→50만 숫자 단위 변환, 실시간 도착 번역 언어 설정 추가",
-  "publishedAt": "2026-12-15T05:08:18.196Z"
+  "notes": "번역 오버레이 버벅임 제거(증분 갱신·숨김 처리) 및 말풍선에 자연스럽게 맞춘 표시",
+  "publishedAt": "2026-12-16T01:56:55.830Z"
 }

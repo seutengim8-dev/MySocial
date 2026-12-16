@@ -11,6 +11,7 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -31,7 +32,7 @@ public class SnsAccessibilityService extends AccessibilityService {
     private static volatile boolean connected = false;
     private static volatile SnsAccessibilityService instance = null;
     private static final long DEBOUNCE_MS = 90;
-    private static final long SCROLL_DEBOUNCE_MS = 70;
+    private static final long SCROLL_DEBOUNCE_MS = 100;
     private static final int SEEN_CAP = 400;
     private static final long TRANSLATED_TTL_MS = 60_000;
     private static final int MAX_NODES = 150;
@@ -98,8 +99,9 @@ public class SnsAccessibilityService extends AccessibilityService {
     private String inlineSignature = "";
     private WindowManager overlayWm;
     private FrameLayout inlineLayer;
-    private final LinkedHashMap<String, TextView> inlineViews = new LinkedHashMap<>();
+    private final LinkedHashMap<String, InlineView> inlineViews = new LinkedHashMap<>();
     private boolean scanScheduled = false;
+    private boolean renderScheduled = false;
     private long pendingDelay = DEBOUNCE_MS;
     private String lastToneText = "";
     private boolean lastTranslateAll = true;
@@ -118,12 +120,38 @@ public class SnsAccessibilityService extends AccessibilityService {
         }
     }
 
+    private static final class InlineView {
+        final TextView tv;
+        FrameLayout.LayoutParams lp;
+        String text = "";
+        int fg = Integer.MIN_VALUE;
+        int bg = Integer.MIN_VALUE;
+        int radius = -1;
+        float sp = -1f;
+        int left = -1;
+        int top = -1;
+        int width = -1;
+        int minH = -1;
+
+        InlineView(TextView tv) {
+            this.tv = tv;
+        }
+    }
+
     private final Runnable scanRunnable = new Runnable() {
         @Override
         public void run() {
             scanScheduled = false;
             pendingDelay = DEBOUNCE_MS;
             scan();
+        }
+    };
+
+    private final Runnable renderRunnable = new Runnable() {
+        @Override
+        public void run() {
+            renderScheduled = false;
+            renderInline();
         }
     };
 
@@ -216,9 +244,9 @@ public class SnsAccessibilityService extends AccessibilityService {
     }
 
     private void scheduleScrollScan() {
-        // throttle instead of hide+debounce: hiding on every scroll event and re-adding
-        // after a pause made translations flicker; keep views and reposition on each scan
-        if (scanScheduled && pendingDelay <= SCROLL_DEBOUNCE_MS) return;
+        // hide cheaply (layer only, views are reused) so translations never trail the scroll,
+        // then reposition once scrolling pauses
+        hideInlineVisual();
         handler.removeCallbacks(scanRunnable);
         scanScheduled = true;
         pendingDelay = SCROLL_DEBOUNCE_MS;
@@ -242,7 +270,9 @@ public class SnsAccessibilityService extends AccessibilityService {
     @Override
     public void onInterrupt() {
         handler.removeCallbacks(scanRunnable);
+        handler.removeCallbacks(renderRunnable);
         scanScheduled = false;
+        renderScheduled = false;
         clearInline();
     }
 
@@ -259,6 +289,7 @@ public class SnsAccessibilityService extends AccessibilityService {
         connected = false;
         instance = null;
         handler.removeCallbacks(scanRunnable);
+        handler.removeCallbacks(renderRunnable);
         clearInlineViews();
         if (overlayWm != null && inlineLayer != null) {
             try {
@@ -279,13 +310,27 @@ public class SnsAccessibilityService extends AccessibilityService {
         inlineEntries.clear();
         inlinePkg = "";
         hideInlineVisual();
+        clearInlineViews();
     }
 
     private void hideInlineVisual() {
         inlineSignature = "";
-        if (!inlineShown) return;
+        handler.removeCallbacks(renderRunnable);
+        renderScheduled = false;
         inlineShown = false;
-        clearInlineViews();
+        if (inlineLayer != null) {
+            try {
+                inlineLayer.setVisibility(View.INVISIBLE);
+            } catch (Exception ignored) {
+                // layer detached
+            }
+        }
+    }
+
+    private void scheduleRender() {
+        if (renderScheduled) return;
+        renderScheduled = true;
+        handler.postDelayed(renderRunnable, 16);
     }
 
     private int dp(int v) {
@@ -298,6 +343,7 @@ public class SnsAccessibilityService extends AccessibilityService {
         if (overlayWm == null) return;
         FrameLayout layer = new FrameLayout(this);
         layer.setClipChildren(false);
+        layer.setVisibility(View.INVISIBLE);
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams();
         lp.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY;
         lp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -330,89 +376,122 @@ public class SnsAccessibilityService extends AccessibilityService {
         tv.setTypeface(Typeface.DEFAULT);
         tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         tv.setIncludeFontPadding(false);
-        tv.setLineSpacing(0, 1.08f);
+        tv.setLineSpacing(0, 1.06f);
         tv.setMaxLines(12);
         tv.setEllipsize(TextUtils.TruncateAt.END);
-        tv.setPadding(dp(8), dp(3), dp(8), dp(3));
+        tv.setPadding(dp(7), dp(2), dp(7), dp(2));
         tv.setBackground(inlineBg(INLINE_BG_LIGHT, dp(18)));
         return tv;
     }
 
     private void applyInline(ArrayList<String> keys, ArrayList<String> texts,
-                             ArrayList<Integer> bgColors, ArrayList<Integer> textColors, int[] bounds) {
+                             ArrayList<Integer> bgColors, ArrayList<Integer> textColors,
+                             ArrayList<Integer> origLens, int[] bounds) {
         ensureInlineLayer();
         if (inlineLayer == null) return;
         int n = keys == null || texts == null || bounds == null ? 0 : keys.size();
         if (n == 0 || texts.size() < n || bounds.length < n * 4
                 || bgColors == null || bgColors.size() < n
                 || textColors == null || textColors.size() < n) {
-            clearInlineViews();
+            hideInlineVisual();
             return;
         }
         LinkedHashMap<String, Integer> wanted = new LinkedHashMap<>();
         for (int i = 0; i < n; i++) wanted.put(keys.get(i), i);
-        Iterator<Map.Entry<String, TextView>> it = inlineViews.entrySet().iterator();
+        Iterator<Map.Entry<String, InlineView>> it = inlineViews.entrySet().iterator();
         while (it.hasNext()) {
-            Map.Entry<String, TextView> e = it.next();
+            Map.Entry<String, InlineView> e = it.next();
             if (!wanted.containsKey(e.getKey())) {
                 try {
-                    inlineLayer.removeView(e.getValue());
+                    inlineLayer.removeView(e.getValue().tv);
                 } catch (Exception ignored) {
                     // already detached
                 }
                 it.remove();
             }
         }
-        int screenW = getResources().getDisplayMetrics().widthPixels;
         int screenH = getResources().getDisplayMetrics().heightPixels;
         float density = getResources().getDisplayMetrics().density;
         int[] origin = new int[2];
         inlineLayer.getLocationOnScreen(origin);
         for (int i = 0; i < n; i++) {
             String key = keys.get(i);
-            TextView tv = inlineViews.get(key);
-            if (tv == null) {
-                tv = createInlineView();
-                inlineLayer.addView(tv);
-                inlineViews.put(key, tv);
+            String text = texts.get(i);
+            InlineView iv = inlineViews.get(key);
+            if (iv == null) {
+                TextView created = createInlineView();
+                iv = new InlineView(created);
+                inlineLayer.addView(created);
+                inlineViews.put(key, iv);
             }
+            TextView tv = iv.tv;
             int rawLeft = bounds[i * 4];
             int rawTop = bounds[i * 4 + 1];
             int rawRight = bounds[i * 4 + 2];
             int rawBottom = bounds[i * 4 + 3];
             int origH = Math.max(dp(22), rawBottom - rawTop);
-            int origW = Math.max(dp(32), rawRight - rawLeft);
+            int origW = Math.max(dp(28), rawRight - rawLeft);
             float heightDp = origH / density;
-            float textSp = Math.max(12f, Math.min(16.5f, heightDp * 0.40f));
-            tv.setText(texts.get(i));
-            tv.setTextColor(textColors.get(i));
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
-            tv.setBackground(inlineBg(bgColors.get(i), Math.min(dp(20), Math.max(dp(8), origH / 2))));
-            boolean rightAligned = rawLeft > screenW - rawRight + dp(8);
-            int left;
-            int width;
-            if (rightAligned) {
-                int rightEdge = Math.max(0, rawRight - origin[0]);
-                int desired = Math.max(origW, dp(64));
-                width = Math.min(desired, Math.max(origW, rightEdge));
-                left = Math.max(0, rightEdge - width);
-            } else {
-                left = Math.max(0, rawLeft - origin[0]);
-                width = Math.min(Math.max(origW, dp(64)), Math.max(dp(48), screenW - left - dp(2)));
+            float textSp = Math.max(12f, Math.min(16.2f, heightDp * 0.39f));
+            int origLen = origLens != null && origLens.size() > i ? origLens.get(i) : 0;
+            if (origLen > 0 && text.length() > origLen * 1.6) textSp = Math.max(11f, textSp * 0.86f);
+            else if (origLen > 0 && text.length() > origLen * 1.2) textSp = Math.max(11.5f, textSp * 0.93f);
+            int fg = textColors.get(i);
+            int bg = bgColors.get(i);
+            int radius = Math.min(dp(20), Math.max(dp(8), origH / 2));
+            int left = Math.max(0, rawLeft - origin[0]);
+            int top = Math.min(Math.max(0, rawTop - origin[1]), Math.max(0, screenH - dp(24)));
+
+            if (!text.equals(iv.text)) {
+                iv.text = text;
+                tv.setText(text);
             }
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT);
-            lp.leftMargin = left;
-            lp.topMargin = Math.min(Math.max(0, rawTop - origin[1]), Math.max(0, screenH - dp(24)));
-            tv.setMinHeight(origH);
-            tv.setLayoutParams(lp);
+            if (fg != iv.fg) {
+                iv.fg = fg;
+                tv.setTextColor(fg);
+            }
+            if (Math.abs(textSp - iv.sp) > 0.05f) {
+                iv.sp = textSp;
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp);
+            }
+            if (bg != iv.bg || radius != iv.radius) {
+                iv.bg = bg;
+                iv.radius = radius;
+                tv.setBackground(inlineBg(bg, radius));
+            }
+            if (origH != iv.minH) {
+                iv.minH = origH;
+                tv.setMinHeight(origH);
+            }
+            if (left != iv.left || top != iv.top || origW != iv.width) {
+                if (iv.lp == null) {
+                    iv.lp = new FrameLayout.LayoutParams(origW, FrameLayout.LayoutParams.WRAP_CONTENT);
+                    iv.lp.leftMargin = left;
+                    iv.lp.topMargin = top;
+                    tv.setLayoutParams(iv.lp);
+                } else {
+                    iv.lp.width = origW;
+                    iv.lp.leftMargin = left;
+                    iv.lp.topMargin = top;
+                    tv.setLayoutParams(iv.lp);
+                }
+                iv.left = left;
+                iv.top = top;
+                iv.width = origW;
+            }
+        }
+        try {
+            if (inlineLayer.getVisibility() != View.VISIBLE) inlineLayer.setVisibility(View.VISIBLE);
+        } catch (Exception ignored) {
+            // layer detached
         }
     }
 
     private void clearInlineViews() {
         if (inlineLayer != null) {
-            for (TextView v : inlineViews.values()) {
+            for (InlineView iv : inlineViews.values()) {
                 try {
-                    inlineLayer.removeView(v);
+                    inlineLayer.removeView(iv.tv);
                 } catch (Exception ignored) {
                     // already detached
                 }
@@ -553,7 +632,7 @@ public class SnsAccessibilityService extends AccessibilityService {
                     InlineEntry e = inlineEntries.get(cacheKey);
                     if (e != null) e.translation = clean;
                     if (AssistantPrefs.translateAll(SnsAccessibilityService.this) && finalPkg.equals(inlinePkg)) {
-                        renderInline();
+                        scheduleRender();
                     }
                 });
             } else {
@@ -573,7 +652,7 @@ public class SnsAccessibilityService extends AccessibilityService {
 
         if (translateAll) {
             inlineEntries.keySet().retainAll(present);
-            renderInline();
+            scheduleRender();
         }
 
         if (added) {
@@ -593,6 +672,7 @@ public class SnsAccessibilityService extends AccessibilityService {
         ArrayList<String> texts = new ArrayList<>();
         ArrayList<Integer> bgColors = new ArrayList<>();
         ArrayList<Integer> textColors = new ArrayList<>();
+        ArrayList<Integer> origLens = new ArrayList<>();
         List<Integer> rects = new ArrayList<>();
         for (Map.Entry<String, InlineEntry> en : inlineEntries.entrySet()) {
             InlineEntry entry = en.getValue();
@@ -600,10 +680,12 @@ public class SnsAccessibilityService extends AccessibilityService {
             Rect r = entry.bounds;
             if (r.right <= 0 || r.bottom <= 0 || r.left >= screenW || r.top >= screenH) continue;
             int[] style = presetStyle(inlinePkg, entry.fromMe);
+            int bar = entry.key.lastIndexOf('|');
             keys.add(entry.key);
             texts.add(entry.translation);
             bgColors.add(style[0]);
             textColors.add(style[1]);
+            origLens.add(bar > 0 ? bar : 0);
             rects.add(r.left);
             rects.add(r.top);
             rects.add(r.right);
@@ -616,10 +698,10 @@ public class SnsAccessibilityService extends AccessibilityService {
         int[] bounds = new int[rects.size()];
         for (int i = 0; i < bounds.length; i++) bounds[i] = rects.get(i);
         String signature = keys + "|" + texts + "|" + bgColors + "|" + textColors + "|" + Arrays.toString(bounds);
-        if (signature.equals(inlineSignature)) return;
+        if (signature.equals(inlineSignature) && inlineShown) return;
         inlineSignature = signature;
         inlineShown = true;
-        applyInline(keys, texts, bgColors, textColors, bounds);
+        applyInline(keys, texts, bgColors, textColors, origLens, bounds);
     }
 
     private void checkTypingTone(AccessibilityNodeInfo root, String pkg) {
