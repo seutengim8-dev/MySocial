@@ -1,6 +1,6 @@
 {
   "name": "mysocial-assistant",
-  "version": "5.3.0",
+  "version": "5.3.1",
   "private": true,
   "description": "모든 SNS에서 통하는 동시통역·톤 경고·관계 온도계 어시스턴트",
   "scripts": {

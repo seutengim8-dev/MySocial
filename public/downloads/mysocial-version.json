@@ -1,9 +1,9 @@
 {
-  "versionCode": 20,
-  "versionName": "5.3.0",
+  "versionCode": 21,
+  "versionName": "5.3.1",
   "url": "/downloads/mysocial.apk",
-  "sha256": "00d2fe25516d7a9e578ea242377756bde0c59256c2777500fc2e4e93c7ef048c",
+  "sha256": "338789a28cb7a79c6cc0a60db28fd8386777cfb07bd943063159c570824c57d7",
   "size": 31078927,
-  "notes": "덧붙임(플로팅 카드) 번역 제거, 원문 위치 번역만 사용",
-  "publishedAt": "2026-12-16T02:07:32.316Z"
+  "notes": "타 앱 메시지 원문 텍스트를 번역문으로 직접 바꾸기(불가 시 원문 위치 덧그림)",
+  "publishedAt": "2026-12-16T02:11:42.253Z"
 }

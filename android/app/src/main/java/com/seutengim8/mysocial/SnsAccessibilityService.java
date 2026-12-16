@@ -6,6 +6,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -85,6 +86,12 @@ public class SnsAccessibilityService extends AccessibilityService {
         }
     };
     private final Set<String> inFlight = new HashSet<>();
+    private final LinkedHashMap<String, Long> replaceTried = new LinkedHashMap<String, Long>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+            return size() > SEEN_CAP;
+        }
+    };
     private final LinkedHashMap<String, InlineEntry> inlineEntries = new LinkedHashMap<>();
     private String inlineConv = "";
     private int convSeq = 0;
@@ -107,6 +114,8 @@ public class SnsAccessibilityService extends AccessibilityService {
         final String key;
         final Rect bounds = new Rect();
         boolean fromMe;
+        boolean replaced;
+        AccessibilityNodeInfo node;
         String translation;
 
         InlineEntry(String key) {
@@ -608,6 +617,7 @@ public class SnsAccessibilityService extends AccessibilityService {
             lastArrivalLang = arrivalLang;
             translationCache.clear();
             inFlight.clear();
+            replaceTried.clear();
             inlineEntries.clear();
             inlinePkg = "";
             hideInlineVisual();
@@ -663,9 +673,11 @@ public class SnsAccessibilityService extends AccessibilityService {
             }
             entry.fromMe = fromMe;
             entry.bounds.set(bounds);
+            entry.node = node;
             String cached = translationCache.get(cacheKey);
             if (cached != null) {
                 entry.translation = cached;
+                tryReplaceText(entry, pkg, cached);
                 continue;
             }
             if (inFlight.contains(cacheKey)) continue;
@@ -679,7 +691,10 @@ public class SnsAccessibilityService extends AccessibilityService {
                 if (clean.isEmpty() || clean.equals(finalText.trim())) return;
                 translationCache.put(cacheKey, clean);
                 InlineEntry e = inlineEntries.get(cacheKey);
-                if (e != null) e.translation = clean;
+                if (e != null) {
+                    e.translation = clean;
+                    if (finalPkg.equals(inlinePkg)) tryReplaceText(e, finalPkg, clean);
+                }
                 if (AssistantPrefs.translateAll(SnsAccessibilityService.this) && finalPkg.equals(inlinePkg)) {
                     scheduleRender();
                 }
@@ -697,6 +712,28 @@ public class SnsAccessibilityService extends AccessibilityService {
         }
     }
 
+    // Replace the app's own text when its message view allows modification (selectable/editable text),
+    // so the translation looks native; otherwise the caller falls back to the in-place bubble overlay.
+    private boolean tryReplaceText(InlineEntry entry, String pkg, String translated) {
+        if (entry == null || entry.node == null) return false;
+        long now = System.currentTimeMillis();
+        Long last = replaceTried.get(entry.key);
+        if (last != null && now - last < 1500) return entry.replaced;
+        replaceTried.put(entry.key, now);
+        try {
+            AccessibilityNodeInfo node = entry.node;
+            if (!node.refresh()) return false;
+            Bundle args = new Bundle();
+            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, translated);
+            if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false;
+        } catch (Exception e) {
+            return false;
+        }
+        entry.replaced = true;
+        seen.put(pkg + "|" + translated, now);
+        return true;
+    }
+
     private void renderInline() {
         if (!AssistantPrefs.translateAll(this)) {
             hideInlineVisual();
@@ -712,7 +749,7 @@ public class SnsAccessibilityService extends AccessibilityService {
         List<Integer> rects = new ArrayList<>();
         for (Map.Entry<String, InlineEntry> en : inlineEntries.entrySet()) {
             InlineEntry entry = en.getValue();
-            if (entry.translation == null || entry.translation.isEmpty()) continue;
+            if (entry.translation == null || entry.translation.isEmpty() || entry.replaced) continue;
             Rect r = entry.bounds;
             if (r.right <= 0 || r.bottom <= 0 || r.left >= screenW || r.top >= screenH) continue;
             int[] style = presetStyle(inlinePkg, entry.fromMe);
@@ -799,7 +836,7 @@ public class SnsAccessibilityService extends AccessibilityService {
         }
         if (hasTextChild) return;
         if (!node.isVisibleToUser()) return;
-        if (node.isEditable()) return;
+        if (node.isPassword()) return;
         if (node.getText() == null || node.getText().length() == 0) return;
         CharSequence cls = node.getClassName();
         if (cls != null && cls.toString().contains("EditText")) return;

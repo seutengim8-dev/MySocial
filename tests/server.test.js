@@ -198,6 +198,8 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.doesNotMatch(access, /showTranslation/);
     assert.doesNotMatch(access, /translatedSeen/);
     assert.doesNotMatch(access, /autoTranslate/);
+    assert.match(access, /ACTION_SET_TEXT/);
+    assert.match(access, /tryReplaceText/);
     assert.doesNotMatch(prefs, /KEY_AUTO_TRANSLATE/);
     assert.doesNotMatch(indexHtml, /setAutoTranslate/);
     assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "..", "app", "app.js"), "utf8"), /setAutoTranslate|autoTranslate/);
