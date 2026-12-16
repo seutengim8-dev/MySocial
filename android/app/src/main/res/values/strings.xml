@@ -5,5 +5,5 @@
     <string name="package_name">com.seutengim8.mysocial</string>
     <string name="custom_url_scheme">com.seutengim8.mysocial</string>
     <string name="accessibility_label">MySocial SNS 통역</string>
-    <string name="accessibility_description">카카오톡·라인·디스코드·텔레그램·왓츠앱·인스타그램 등 지정된 SNS 앱에서만 채팅 메시지를 감지해 번역하고, 대화 흐름을 기기 안에서만 분석해 관계 온도계와 톤 경고에 활용합니다. 비밀번호 입력창과 화면 캡처는 사용하지 않습니다.</string>
+    <string name="accessibility_description">카카오톡·라인·디스코드·텔레그램·왓츠앱·인스타그램 등 지정된 SNS 앱에서 채팅 메시지를 감지해 번역하고, 대화 흐름을 기기 안에서만 분석해 관계 온도계와 톤 경고에 활용합니다. 사용자가 설정에서 "실시간 타 앱 번역"을 켜면 SNS 외 앱의 화면 글자도 번역하며, 은행·결제·문자·설정·시스템 화면은 제외합니다. 비밀번호 입력창과 화면 캡처는 사용하지 않습니다.</string>
 </resources>

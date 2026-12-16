@@ -10,6 +10,7 @@ final class AssistantPrefs {
     static final String KEY_MY_LANG = "myLang";
     static final String KEY_PARTNER_LANG = "partnerLang";
     static final String KEY_ARRIVAL_LANG = "arrivalLang";
+    static final String KEY_ALLOW_OTHER_APPS = "allowOtherApps";
     static final String KEY_AUTO_TRANSLATE = "autoTranslate";
     static final String KEY_TRANSLATE_ALL = "translateAll";
     static final String KEY_TTS = "tts";
@@ -29,6 +30,10 @@ final class AssistantPrefs {
 
     static String arrivalLang(Context c) {
         return LanguageUtil.normalize(get(c).getString(KEY_ARRIVAL_LANG, "ko"));
+    }
+
+    static boolean allowOtherApps(Context c) {
+        return get(c).getBoolean(KEY_ALLOW_OTHER_APPS, false);
     }
 
     static boolean autoTranslate(Context c) {

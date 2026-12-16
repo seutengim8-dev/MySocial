@@ -1,9 +1,9 @@
 {
-  "versionCode": 18,
-  "versionName": "5.2.8",
+  "versionCode": 19,
+  "versionName": "5.2.9",
   "url": "/downloads/mysocial.apk",
-  "sha256": "1a1a78a4745703893abce56869427a88554d108de98a4eb3aa2cfd332151353d",
+  "sha256": "32e2e24a7f8cc8603e66621a49039da971b6eb5355d54162172b13ba66ba5e1f",
   "size": 31078927,
-  "notes": "번역 오버레이 버벅임 제거(증분 갱신·숨김 처리) 및 말풍선에 자연스럽게 맞춘 표시",
-  "publishedAt": "2026-12-16T01:56:55.830Z"
+  "notes": "SNS 외 앱 실시간 번역 옵션 추가(민감 앱·비밀번호 제외)",
+  "publishedAt": "2026-12-16T02:02:45.236Z"
 }

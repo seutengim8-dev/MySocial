@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -168,6 +169,58 @@ public class SnsAccessibilityService extends AccessibilityService {
         return pkg != null && ALLOWED_PACKAGES.contains(pkg);
     }
 
+    // Never read these even when "SNS 외 앱도 번역" is enabled: banking/payment, SMS/OTP, dialer, settings, system UI, keyboards, launchers.
+    private static final String[] SENSITIVE_HINTS = {
+            "bank", "kbstar", "shinhan", "woori", "hanabank", "ibk", "nonghyup", "kbank", "toss",
+            "payco", "samsungpay", "kakaopay", "naverpay", "linepay", "pay", "wallet",
+            "messaging", "mms", "sms", "dialer", "telecom", "phone", "contacts",
+            "settings", "systemui", "permissioncontroller", "packageinstaller", "keyguard",
+            "credential", "autofill", "password", "authenticator", "otp", "securities",
+            "card", "finance", "insurance", "launcher", "inputmethod", "gms", "vending",
+            "documentsui", "providers", "captiveportal"
+    };
+
+    static boolean isSensitiveOtherPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return true;
+        if (pkg.equals("android") || pkg.startsWith("com.android.")) return true;
+        String lower = pkg.toLowerCase();
+        for (String hint : SENSITIVE_HINTS) {
+            if (lower.contains(hint)) return true;
+        }
+        return false;
+    }
+
+    private boolean isAllowedPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty() || pkg.equals(getPackageName())) return false;
+        if (ALLOWED_PACKAGES.contains(pkg)) return true;
+        if (!AssistantPrefs.allowOtherApps(this)) return false;
+        return !isSensitiveOtherPackage(pkg);
+    }
+
+    static void refreshPackageFilter() {
+        SnsAccessibilityService s = instance;
+        if (s != null) s.applyServiceInfo();
+    }
+
+    private void applyServiceInfo() {
+        try {
+            AccessibilityServiceInfo info = getServiceInfo();
+            if (info == null) return;
+            if (AssistantPrefs.allowOtherApps(this)) {
+                // all packages; isAllowedPackage() blocks sensitive apps and non-opted-in calls
+                info.packageNames = null;
+            } else {
+                info.packageNames = ALLOWED_PACKAGES.toArray(new String[0]);
+            }
+            setServiceInfo(info);
+            if (!AssistantPrefs.allowOtherApps(this) && !inlinePkg.isEmpty() && !ALLOWED_PACKAGES.contains(inlinePkg)) {
+                clearInline();
+            }
+        } catch (Exception ignored) {
+            // keep existing filter on failure
+        }
+    }
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
@@ -176,6 +229,7 @@ public class SnsAccessibilityService extends AccessibilityService {
         scanScheduled = false;
         pendingDelay = DEBOUNCE_MS;
         ensureInlineLayer();
+        applyServiceInfo();
     }
 
     @Override
@@ -190,9 +244,11 @@ public class SnsAccessibilityService extends AccessibilityService {
             }
             return;
         }
-        if (!isSupportedPackage(pkg)) {
+        if (!isAllowedPackage(pkg)) {
             // only clear when another app opens; system/status-bar events are ignored entirely
-            if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) clearInline();
+            if (!isSensitiveOtherPackage(pkg) && event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                clearInline();
+            }
             return;
         }
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
@@ -528,10 +584,11 @@ public class SnsAccessibilityService extends AccessibilityService {
         }
         if (root == null) return;
         String pkg = root.getPackageName() == null ? "" : root.getPackageName().toString();
-        if (!isSupportedPackage(pkg) || pkg.equals(getPackageName())) {
+        if (!isAllowedPackage(pkg)) {
             clearInline();
             return;
         }
+        boolean snsApp = ALLOWED_PACKAGES.contains(pkg);
         if (inlineConv.isEmpty() || !inlineConv.startsWith(pkg + "#")) {
             convSeq++;
             inlineConv = pkg + "#" + convSeq;
@@ -578,7 +635,7 @@ public class SnsAccessibilityService extends AccessibilityService {
         }
         Set<String> present = translateAll ? new HashSet<String>() : null;
 
-        checkTypingTone(root, pkg);
+        if (snsApp) checkTypingTone(root, pkg);
 
         for (AccessibilityNodeInfo node : leaves) {
             CharSequence cs = node.getText();
@@ -588,13 +645,16 @@ public class SnsAccessibilityService extends AccessibilityService {
 
             node.getBoundsInScreen(bounds);
             if (bounds.width() <= 0 || bounds.height() <= 0) continue;
-            boolean fromMe = isFromMe(pkg, bounds, screenWidth);
+            // only chat apps have "my" vs "partner" bubbles; other apps translate everything to the arrival language
+            boolean fromMe = snsApp && isFromMe(pkg, bounds, screenWidth);
 
-            String key = pkg + "|" + text;
-            if (!seen.containsKey(key)) {
-                seen.put(key, now);
-                ChatLog.add(this, now, pkg, conv, text, fromMe, true);
-                added = true;
+            if (snsApp) {
+                String key = pkg + "|" + text;
+                if (!seen.containsKey(key)) {
+                    seen.put(key, now);
+                    ChatLog.add(this, now, pkg, conv, text, fromMe, true);
+                    added = true;
+                }
             }
 
             if (!translateAll && (!autoTranslate || fromMe)) continue;
@@ -636,7 +696,7 @@ public class SnsAccessibilityService extends AccessibilityService {
                     }
                 });
             } else {
-                String transKey = key + "|" + target;
+                String transKey = pkg + "|" + text + "|" + target;
                 Long prevTrans = translatedSeen.get(transKey);
                 if (prevTrans != null && now - prevTrans < TRANSLATED_TTL_MS) continue;
                 translatedSeen.put(transKey, now);

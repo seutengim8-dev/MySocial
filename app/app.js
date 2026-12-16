@@ -31,6 +31,7 @@
     arrivalLang: "ko",
     autoTranslate: true,
     translateAll: true,
+    allowOtherApps: false,
     tts: true,
     toneWarn: true
   };
@@ -239,6 +240,7 @@
     $("setTranslateAll").checked = translateAll;
     if ($("toggleTranslateAll")) $("toggleTranslateAll").checked = translateAll;
     $("setAutoTranslate").checked = !!state.settings.autoTranslate;
+    $("setAllowOtherApps").checked = !!state.settings.allowOtherApps;
     $("setTts").checked = !!state.settings.tts;
     $("setToneWarn").checked = !!state.settings.toneWarn;
     renderTranslateAllHint();
@@ -277,6 +279,11 @@
     $("setAutoTranslate").addEventListener("change", () => {
       state.settings.autoTranslate = $("setAutoTranslate").checked;
       saveSettings();
+    });
+    $("setAllowOtherApps").addEventListener("change", () => {
+      state.settings.allowOtherApps = $("setAllowOtherApps").checked;
+      saveSettings();
+      toast(state.settings.allowOtherApps ? "SNS 외 앱 번역을 켰어요." : "SNS 외 앱 번역을 껐어요.");
     });
     $("setTts").addEventListener("change", () => {
       state.settings.tts = $("setTts").checked;

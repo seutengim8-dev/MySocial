@@ -117,6 +117,7 @@ public class SnsAssistantPlugin extends Plugin {
         ret.put("myLang", LanguageUtil.normalize(sp.getString(AssistantPrefs.KEY_MY_LANG, "ko")));
         ret.put("partnerLang", LanguageUtil.normalize(sp.getString(AssistantPrefs.KEY_PARTNER_LANG, "en")));
         ret.put("arrivalLang", LanguageUtil.normalize(sp.getString(AssistantPrefs.KEY_ARRIVAL_LANG, "ko")));
+        ret.put("allowOtherApps", sp.getBoolean(AssistantPrefs.KEY_ALLOW_OTHER_APPS, false));
         ret.put("autoTranslate", sp.getBoolean(AssistantPrefs.KEY_AUTO_TRANSLATE, true));
         ret.put("translateAll", sp.getBoolean(AssistantPrefs.KEY_TRANSLATE_ALL, true));
         ret.put("tts", sp.getBoolean(AssistantPrefs.KEY_TTS, true));
@@ -136,6 +137,9 @@ public class SnsAssistantPlugin extends Plugin {
         if (call.getData().has("arrivalLang")) {
             ed.putString(AssistantPrefs.KEY_ARRIVAL_LANG, LanguageUtil.normalize(call.getString("arrivalLang", "ko")));
         }
+        if (call.getData().has("allowOtherApps")) {
+            ed.putBoolean(AssistantPrefs.KEY_ALLOW_OTHER_APPS, Boolean.TRUE.equals(call.getBoolean("allowOtherApps", false)));
+        }
         if (call.getData().has("autoTranslate")) {
             ed.putBoolean(AssistantPrefs.KEY_AUTO_TRANSLATE, Boolean.TRUE.equals(call.getBoolean("autoTranslate", true)));
         }
@@ -149,6 +153,7 @@ public class SnsAssistantPlugin extends Plugin {
             ed.putBoolean(AssistantPrefs.KEY_TONE_WARN, Boolean.TRUE.equals(call.getBoolean("toneWarn", true)));
         }
         ed.apply();
+        SnsAccessibilityService.refreshPackageFilter();
         call.resolve(getSettingsObject());
     }
 
