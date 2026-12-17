@@ -10,7 +10,7 @@ const APP_DIR = path.join(ROOT, "app");
 const PORT = Number(process.env.PORT) || 3000;
 
 const APP_ID = "mysocial-assistant";
-const APP_VERSION = "5.3.3";
+const APP_VERSION = "5.3.4";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -128,6 +128,17 @@ function createServer() {
 
     if (pathname === "/api/app-version") {
       const metaPath = path.join(PUBLIC_DIR, "downloads", "mysocial-version.json");
+      try {
+        const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+        sendJson(res, 200, meta);
+      } catch {
+        sendJson(res, 404, { error: "version_not_found" });
+      }
+      return;
+    }
+
+    if (pathname === "/api/hook-version") {
+      const metaPath = path.join(PUBLIC_DIR, "downloads", "mysocial-hook-version.json");
       try {
         const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
         sendJson(res, 200, meta);

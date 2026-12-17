@@ -366,6 +366,16 @@
     if (isNative && status && status.versionName) {
       $("appVersion").textContent = `MySocial ${status.versionName} (${status.versionCode || ""})`.trim();
     }
+    const hookHint = $("hookHint");
+    if (hookHint) {
+      if (!isNative || !isAndroid) {
+        hookHint.textContent = "Android 앱에서 루팅 + LSPosed 기기에만 선택 설치할 수 있어요.";
+      } else if (status && status.hookInstalled) {
+        hookHint.textContent = `설치됨: v${status.hookVersionName || status.hookVersionCode}. 앱 업데이트 시 훅도 함께 업데이트돼요.`;
+      } else {
+        hookHint.textContent = "아직 설치되지 않았어요. 루팅 + LSPosed 기기에서만 동작하며, 설치 후 LSPosed에서 모듈을 켜고 범위를 선택하세요.";
+      }
+    }
   }
 
   function setRow(id, ok, unsupportedLabel) {
@@ -417,25 +427,45 @@
       return;
     }
     card.classList.remove("hidden");
-    $("updateTitle").textContent = `새 버전 v${info.versionName || info.versionCode}이 있어요`;
-    $("updateNotes").textContent = info.notes || "업데이트하면 최신 기능과 수정 사항이 적용돼요.";
+    const hookOnly = !!info.hookUpdateAvailable && info.mainUpdateAvailable === false;
+    if (hookOnly) {
+      $("updateTitle").textContent = `훅 모듈 새 버전 v${info.hookLatestVersionName || info.hookLatestVersionCode}이 있어요`;
+      $("updateNotes").textContent = "루팅 + LSPosed 기기에 설치된 MySocial 번역 훅을 최신 버전으로 업데이트해요.";
+    } else {
+      $("updateTitle").textContent = `새 버전 v${info.versionName || info.versionCode}이 있어요`;
+      $("updateNotes").textContent = info.notes || "업데이트하면 최신 기능과 수정 사항이 적용돼요.";
+    }
     const btn = $("updateBtn");
     const hint = $("updateHint");
     btn.disabled = state.updateDownloading;
     if (state.updateDownloading) {
       btn.textContent = state.updateProgress > 0 ? `내려받는 중 ${state.updateProgress}%` : "내려받는 중…";
-      hint.textContent = "앱 안에서 새 버전을 내려받아 확인하는 중이에요. 잠시만 기다려 주세요.";
+      hint.textContent = hookOnly
+        ? "훅 모듈을 내려받아 확인하는 중이에요. 잠시만 기다려 주세요."
+        : "앱 안에서 새 버전과 훅 모듈을 내려받아 확인하는 중이에요. 잠시만 기다려 주세요.";
       return;
     }
     if (state.updateStarted) {
       btn.textContent = "설치 화면 다시 열기";
-      hint.textContent = "열린 Android 설치 화면에서 [업데이트]를 누르면 끝나요. 화면이 닫혔다면 다시 눌러 주세요.";
+      hint.textContent = hookOnly
+        ? "열린 Android 설치 화면에서 [업데이트]를 누르면 훅 모듈이 업데이트돼요."
+        : "열린 Android 설치 화면에서 [업데이트]를 누르면 끝나요. 앱 재시작 후 설치된 훅 모듈도 함께 업데이트돼요.";
       return;
     }
-    btn.textContent = "지금 업데이트";
-    hint.textContent = info.installAllowed
-      ? `약 ${Math.max(1, Math.round((info.size || 0) / 1048576))}MB를 앱 안에서 내려받은 뒤 설치 화면이 열려요. [업데이트] 한 번만 누르면 다시 설치할 필요 없이 최신 버전으로 바뀌어요.`
-      : "처음 한 번만 MySocial의 '출처를 알 수 없는 앱 설치'를 허용해 주세요. [지금 업데이트]를 누르면 설정 화면이 열려요.";
+    btn.textContent = hookOnly ? "훅 업데이트" : "지금 업데이트";
+    if (!info.installAllowed) {
+      hint.textContent = "처음 한 번만 MySocial의 '출처를 알 수 없는 앱 설치'를 허용해 주세요. [지금 업데이트]를 누르면 설정 화면이 열려요.";
+      return;
+    }
+    if (hookOnly) {
+      const hookKb = Math.max(1, Math.round((info.hookSize || 0) / 1024));
+      hint.textContent = `훅 모듈 약 ${hookKb}KB를 내려받은 뒤 설치 화면이 열려요. [업데이트] 한 번만 누르면 돼요.`;
+      return;
+    }
+    const base = `약 ${Math.max(1, Math.round((info.size || 0) / 1048576))}MB를 앱 안에서 내려받은 뒤 설치 화면이 열려요. [업데이트] 한 번만 누르면 다시 설치할 필요 없이 최신 버전으로 바뀌어요.`;
+    hint.textContent = info.hookUpdateAvailable
+      ? `${base} 설치된 훅 모듈도 함께 업데이트돼요.`
+      : base;
   }
 
   async function checkForUpdate(force) {
@@ -489,15 +519,45 @@
     state.updateDownloading = true;
     state.updateProgress = 0;
     renderUpdate();
+    const hookOnly = !!info.hookUpdateAvailable && info.mainUpdateAvailable === false;
     try {
-      await native.downloadAndInstallUpdate({ url: info.url, sha256: info.sha256 || "" });
+      if (hookOnly) {
+        const res = await native.downloadAndInstallHook();
+        state.updateDownloading = false;
+        if (res && res.upToDate) {
+          state.update = null;
+          toast(`훅 모듈이 이미 최신 버전이에요${res.versionName ? ` (v${res.versionName})` : ""}.`);
+        } else {
+          state.updateStarted = true;
+          toast("훅 모듈 설치 화면을 열었어요. [업데이트]를 눌러 주세요.");
+        }
+        renderUpdate();
+        return;
+      }
+      await native.downloadAndInstallUpdate({
+        url: info.url,
+        sha256: info.sha256 || "",
+        hookUpdate: !!info.hookUpdateAvailable,
+        hookUrl: info.hookUrl || "",
+        hookSha256: info.hookSha256 || ""
+      });
       state.updateStarted = true;
       state.updateDownloading = false;
       renderUpdate();
     } catch (e) {
       state.updateDownloading = false;
-      renderUpdate();
-      toast((e && e.message) || "업데이트를 시작하지 못했어요.");
+      if (e && e.code === "INSTALL_PERMISSION_REQUIRED") {
+        try {
+          await native.openInstallPermissionSettings();
+        } catch (err) {
+          // settings screen may be unavailable
+        }
+        $("updateHint").textContent = "MySocial의 '출처를 알 수 없는 앱 설치'를 허용하고 뒤로 돌아오면 업데이트를 계속할 수 있어요.";
+        renderUpdate();
+      } else {
+        renderUpdate();
+        toast((e && e.message) || "업데이트를 시작하지 못했어요.");
+      }
     }
   }
 
@@ -547,6 +607,37 @@
       native.addListener("updateProgress", (data) => {
         if (data && typeof data.percent === "number") state.updateProgress = data.percent;
         if (state.updateDownloading) renderUpdate();
+      });
+    }
+    const hookBtn = $("hookInstallBtn");
+    if (hookBtn) {
+      hookBtn.addEventListener("click", async () => {
+        if (!isNative || !isAndroid || !native || typeof native.downloadAndInstallHook !== "function") {
+          toast("Android 앱에서 루팅 + LSPosed 기기에 선택 설치할 수 있어요.");
+          return;
+        }
+        hookBtn.disabled = true;
+        try {
+          const res = await native.downloadAndInstallHook();
+          if (res && res.upToDate) {
+            toast(`훅 모듈이 이미 최신 버전이에요${res.versionName ? ` (v${res.versionName})` : ""}.`);
+          } else {
+            toast("훅 모듈 설치 화면을 열었어요. [설치]를 눌러 주세요.");
+          }
+        } catch (e) {
+          if (e && e.code === "INSTALL_PERMISSION_REQUIRED") {
+            try {
+              await native.openInstallPermissionSettings();
+            } catch (err) {
+              // settings screen may be unavailable
+            }
+            toast("MySocial의 '출처를 알 수 없는 앱 설치'를 허용한 뒤 다시 눌러 주세요.");
+          } else {
+            toast((e && e.message) || "훅 모듈을 설치하지 못했어요.");
+          }
+        } finally {
+          hookBtn.disabled = false;
+        }
       });
     }
   }
@@ -1258,6 +1349,16 @@
     bindUpdate();
     setupInstall();
     await refreshStatus();
+    if (isNative && isAndroid && native && typeof native.applyPendingHookUpdate === "function") {
+      try {
+        const pending = await native.applyPendingHookUpdate();
+        if (pending && pending.started) {
+          toast("훅 모듈 설치 화면을 열었어요. [업데이트]를 눌러 주세요.");
+        }
+      } catch (e) {
+        // pending hook install is optional
+      }
+    }
     if (isNative) {
       refreshLog();
       checkSharedText();

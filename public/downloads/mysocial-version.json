@@ -1,9 +1,9 @@
 {
-  "versionCode": 23,
-  "versionName": "5.3.3",
+  "versionCode": 24,
+  "versionName": "5.3.4",
   "url": "/downloads/mysocial.apk",
-  "sha256": "e5833805cf0dc5001d344c1dc87b3ed19e483233ddae41ffb82a86de3d87f5fc",
+  "sha256": "a2ff7fc23144434899687855a508af19599edb5afe04c77ede778ea372760ec0",
   "size": 31083023,
-  "notes": "LSPosed 훅 브리지 호출 제한·정책 고지",
-  "publishedAt": "2026-12-17T11:53:37.307Z"
+  "notes": "앱 업데이트 시 LSPosed 훅 함께 갱신",
+  "publishedAt": "2026-12-17T12:03:30.563Z"
 }

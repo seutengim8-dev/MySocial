@@ -73,6 +73,12 @@ public class SnsAssistantPlugin extends Plugin {
         } catch (Exception ignored) {
             // version info is optional
         }
+        PackageInfo hookInfo = hookPackage(ctx);
+        ret.put("hookInstalled", hookInfo != null);
+        if (hookInfo != null) {
+            ret.put("hookVersionName", hookInfo.versionName == null ? "" : hookInfo.versionName);
+            ret.put("hookVersionCode", PackageInfoCompat.getLongVersionCode(hookInfo));
+        }
         call.resolve(ret);
     }
 
@@ -267,6 +273,51 @@ public class SnsAssistantPlugin extends Plugin {
     }
 
     private static final String UPDATE_BASE_URL = "https://themysocialkorea.com";
+    private static final String HOOK_PACKAGE = "com.seutengim8.mysocial.hook";
+    private static final String HOOK_PREFS = "mysocial_update";
+    private static final String KEY_PENDING_HOOK_PATH = "pending_hook_path";
+    private static final String HOOK_META_URL = UPDATE_BASE_URL + "/api/hook-version";
+
+    private PackageInfo hookPackage(Context ctx) {
+        try {
+            return ctx.getPackageManager().getPackageInfo(HOOK_PACKAGE, 0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String absoluteUrl(String path) {
+        if (path == null || path.isEmpty()) return "";
+        return path.startsWith("http") ? path : UPDATE_BASE_URL + path;
+    }
+
+    private JSONObject fetchHookMeta() {
+        try {
+            return fetchJson(HOOK_META_URL);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean downloadVerified(String url, File target, String expectedSha) throws Exception {
+        boolean cached = false;
+        if (target.exists() && expectedSha != null && !expectedSha.isEmpty()) {
+            try {
+                cached = sha256(target).equalsIgnoreCase(expectedSha);
+            } catch (Exception ignored) {
+                cached = false;
+            }
+        }
+        if (!cached) downloadFile(url, target);
+        if (expectedSha != null && !expectedSha.isEmpty()) {
+            String actual = sha256(target);
+            if (!actual.equalsIgnoreCase(expectedSha)) {
+                target.delete();
+                return false;
+            }
+        }
+        return true;
+    }
 
     @PluginMethod
     public void checkUpdate(PluginCall call) {
@@ -282,6 +333,13 @@ public class SnsAssistantPlugin extends Plugin {
                 String url = path.startsWith("http") ? path : UPDATE_BASE_URL + path;
                 boolean installAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
                         || ctx.getPackageManager().canRequestPackageInstalls();
+                boolean mainUpdateAvailable = latestCode > currentCode;
+
+                PackageInfo hookInfo = hookPackage(ctx);
+                boolean hookInstalled = hookInfo != null;
+                long hookInstalledCode = hookInstalled ? PackageInfoCompat.getLongVersionCode(hookInfo) : 0;
+                boolean hookUpdateAvailable = false;
+                JSONObject hookMeta = fetchHookMeta();
 
                 JSObject ret = new JSObject();
                 ret.put("currentVersionCode", currentCode);
@@ -292,13 +350,103 @@ public class SnsAssistantPlugin extends Plugin {
                 ret.put("sha256", meta.optString("sha256", ""));
                 ret.put("size", meta.optLong("size", 0));
                 ret.put("notes", meta.optString("notes", ""));
-                ret.put("updateAvailable", latestCode > currentCode);
+                ret.put("mainUpdateAvailable", mainUpdateAvailable);
+                ret.put("hookInstalled", hookInstalled);
+                ret.put("hookVersionCode", hookInstalledCode);
+                ret.put("hookVersionName", hookInfo != null && hookInfo.versionName != null ? hookInfo.versionName : "");
+                if (hookMeta != null) {
+                    long hookLatestCode = hookMeta.optLong("versionCode", 0);
+                    hookUpdateAvailable = hookInstalled && hookLatestCode > hookInstalledCode;
+                    ret.put("hookLatestVersionCode", hookLatestCode);
+                    ret.put("hookLatestVersionName", hookMeta.optString("versionName", ""));
+                    ret.put("hookUrl", absoluteUrl(hookMeta.optString("url", "/downloads/mysocial-hook.apk")));
+                    ret.put("hookSha256", hookMeta.optString("sha256", ""));
+                    ret.put("hookSize", hookMeta.optLong("size", 0));
+                }
+                ret.put("hookUpdateAvailable", hookUpdateAvailable);
+                ret.put("updateAvailable", mainUpdateAvailable || hookUpdateAvailable);
                 ret.put("installAllowed", installAllowed);
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("업데이트 정보를 확인하지 못했어요.");
             }
         }).start();
+    }
+
+    @PluginMethod
+    public void downloadAndInstallHook(PluginCall call) {
+        Context ctx = getContext();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.getPackageManager().canRequestPackageInstalls()) {
+            call.reject("INSTALL_PERMISSION_REQUIRED", "출처를 알 수 없는 앱 설치를 허용해 주세요.");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                JSONObject meta = fetchHookMeta();
+                if (meta == null) {
+                    call.reject("훅 모듈 정보를 확인하지 못했어요.");
+                    return;
+                }
+                long latestCode = meta.optLong("versionCode", 0);
+                String url = absoluteUrl(meta.optString("url", "/downloads/mysocial-hook.apk"));
+                String expectedSha = meta.optString("sha256", "");
+                PackageInfo installed = hookPackage(ctx);
+                long installedCode = installed == null ? 0 : PackageInfoCompat.getLongVersionCode(installed);
+                if (installed != null && installedCode >= latestCode) {
+                    JSObject ret = new JSObject();
+                    ret.put("started", false);
+                    ret.put("upToDate", true);
+                    ret.put("versionName", meta.optString("versionName", ""));
+                    call.resolve(ret);
+                    return;
+                }
+                File dir = new File(ctx.getFilesDir(), "hook-update");
+                if (!dir.exists() && !dir.mkdirs()) {
+                    call.reject("훅 모듈 저장 폴더를 만들지 못했어요.");
+                    return;
+                }
+                File apk = new File(dir, "mysocial-hook-update.apk");
+                if (!downloadVerified(url, apk, expectedSha)) {
+                    call.reject("훅 모듈 파일 검증에 실패했어요.");
+                    return;
+                }
+                installApk(ctx, apk);
+                JSObject ret = new JSObject();
+                ret.put("started", true);
+                ret.put("versionName", meta.optString("versionName", ""));
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("훅 모듈을 내려받지 못했어요.");
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void applyPendingHookUpdate(PluginCall call) {
+        Context ctx = getContext();
+        SharedPreferences sp = ctx.getSharedPreferences(HOOK_PREFS, Context.MODE_PRIVATE);
+        String path = sp.getString(KEY_PENDING_HOOK_PATH, "");
+        JSObject ret = new JSObject();
+        if (path == null || path.isEmpty()) {
+            ret.put("started", false);
+            call.resolve(ret);
+            return;
+        }
+        sp.edit().remove(KEY_PENDING_HOOK_PATH).apply();
+        File apk = new File(path);
+        if (!apk.exists()
+                || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.getPackageManager().canRequestPackageInstalls())) {
+            ret.put("started", false);
+            call.resolve(ret);
+            return;
+        }
+        try {
+            installApk(ctx, apk);
+            ret.put("started", true);
+        } catch (Exception e) {
+            ret.put("started", false);
+        }
+        call.resolve(ret);
     }
 
     @PluginMethod
@@ -321,6 +469,9 @@ public class SnsAssistantPlugin extends Plugin {
         }
         String url = call.getString("url", UPDATE_BASE_URL + "/downloads/mysocial.apk");
         String expectedSha = call.getString("sha256", "");
+        boolean hookUpdate = Boolean.TRUE.equals(call.getBoolean("hookUpdate", false));
+        String hookUrl = call.getString("hookUrl", "");
+        String hookSha = call.getString("hookSha256", "");
         new Thread(() -> {
             try {
                 File dir = new File(ctx.getCacheDir(), "update");
@@ -346,9 +497,25 @@ public class SnsAssistantPlugin extends Plugin {
                         return;
                     }
                 }
+                if (hookUpdate && hookUrl != null && !hookUrl.isEmpty()) {
+                    try {
+                        File hookDir = new File(ctx.getFilesDir(), "hook-update");
+                        if (hookDir.exists() || hookDir.mkdirs()) {
+                            File hookApk = new File(hookDir, "mysocial-hook-update.apk");
+                            if (downloadVerified(hookUrl, hookApk, hookSha)) {
+                                ctx.getSharedPreferences(HOOK_PREFS, Context.MODE_PRIVATE).edit()
+                                        .putString(KEY_PENDING_HOOK_PATH, hookApk.getAbsolutePath())
+                                        .apply();
+                            }
+                        }
+                    } catch (Exception ignored) {
+                        // hook update is optional; the main app update must not be blocked by it
+                    }
+                }
                 installApk(ctx, apk);
                 JSObject ret = new JSObject();
                 ret.put("started", true);
+                ret.put("hookPending", hookUpdate && hookUrl != null && !hookUrl.isEmpty());
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("업데이트 파일을 내려받지 못했어요.");
