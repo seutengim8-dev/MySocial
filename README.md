@@ -48,8 +48,9 @@ iOS는 다른 앱 화면을 읽거나 전역 오버레이를 띄울 수 없어�
 
 - `xposed/`는 루팅 + LSPosed 기기에서 다른 앱 말풍선의 원문 텍스트를 번역문으로 **실제 교체**하는 선택 모듈이다(일반 APK 권한으로는 불가능한 영역).
 - GitHub Releases의 `hook-latest` 태그(`mysocial-hook.apk`)로 배포하며, LSPosed에서 모듈을 켜고 범위(카카오톡·라인·디스코드·텔레그램·왓츠앱·인스타그램·페이스북·Slack·Teams·밴드)를 선택해 사용한다.
-- 번역과 설정은 MySocial 앱의 온디바이스 번역을 `HookBridgeProvider`(`content://com.seutengim8.mysocial.hook`, 일반 권한 `HOOK_BRIDGE`)로 호출해 그대로 사용한다. 서버 전송 없음.
+- 번역과 설정은 MySocial 앱의 온디바이스 번역을 `HookBridgeProvider`(`content://com.seutengim8.mysocial.hook`)로 호출해 그대로 사용한다. 브리지는 호출자의 실제 UID가 지원 SNS 앱(화이트리스트)일 때만 응답하고 그 외 호출은 거부한다. 서버 전송·인터넷 권한 없음.
 - 대상 앱 Activity가 `onPause`되면(은행 앱 등 다른 앱으로 전환) 훅이 자동으로 일시정지되고 원문을 복원하며, `onResume` 때 다시 번역한다. 뱅킹·결제 패키지는 모듈 범위에 포함되지 않는다.
+- 정책 준수: 모듈 APK에는 인터넷 권한·광고·수집 SDK가 없고, 루팅 감지 우회나 은행 앱 접근을 하지 않는다. 선택 설치 항목이며 개인정보 처리방침에 동일 내용을 고지한다.
 - TextView 계열 말풍선만 지원(Compose 기반 화면은 후속 과제). 앱 업데이트로 내부 구조가 바뀌면 훅이 깨질 수 있다.
 
 ## 실행

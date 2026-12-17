@@ -156,6 +156,8 @@ test("다운로드 껍데기 서버", async (t) => {
     const privacyOther = fs.readFileSync(path.join(__dirname, "..", "public", "privacy.html"), "utf8");
     assert.match(privacyOther, /실시간 타 앱 번역/);
     assert.match(privacyOther, /기본값은 꺼짐/);
+    assert.match(privacyOther, /LSPosed 훅 모듈/);
+    assert.match(privacyOther, /루팅 감지 우회/);
     assert.doesNotMatch(access, /takeScreenshot/);
     assert.doesNotMatch(access, /canTakeScreenshot/);
     assert.doesNotMatch(access, /sampleStyle/);
@@ -205,16 +207,20 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "..", "app", "app.js"), "utf8"), /setAutoTranslate|autoTranslate/);
     // LSPosed hook module bridge
     assert.match(manifest, /HookBridgeProvider/);
-    assert.match(manifest, /HOOK_BRIDGE/);
     const bridge = fs.readFileSync(path.join(javaRoot, "HookBridgeProvider.java"), "utf8");
     assert.match(bridge, /"config"/);
     assert.match(bridge, /"translate"/);
     assert.match(bridge, /AssistantPrefs\.translateAll/);
+    assert.match(bridge, /Binder\.getCallingUid/);
+    assert.match(bridge, /SnsAccessibilityService\.ALLOWED_PACKAGES/);
+    assert.match(bridge, /SecurityException/);
+    assert.doesNotMatch(manifest, /HOOK_BRIDGE/);
     const hookRoot = path.join(__dirname, "..", "xposed", "hook", "src", "main");
     const hookManifest = fs.readFileSync(path.join(hookRoot, "AndroidManifest.xml"), "utf8");
     assert.match(hookManifest, /xposedmodule/);
     assert.match(hookManifest, /xposedscope/);
-    assert.match(hookManifest, /HOOK_BRIDGE/);
+    assert.doesNotMatch(hookManifest, /HOOK_BRIDGE/);
+    assert.doesNotMatch(hookManifest, /uses-permission/);
     assert.match(fs.readFileSync(path.join(hookRoot, "assets", "xposed_init"), "utf8"), /HookEntry/);
     const hookEntry = fs.readFileSync(path.join(hookRoot, "java", "com", "seutengim8", "mysocial", "hook", "HookEntry.java"), "utf8");
     assert.match(hookEntry, /onPause/);

@@ -2,9 +2,12 @@ package com.seutengim8.mysocial;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
+import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Binder;
 import android.os.Bundle;
+import android.os.Process;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -14,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 // Local bridge for the optional LSPosed hook module: returns settings and on-device translations
-// synchronously over a normal-permission content provider (no network involved).
+// synchronously. Only scoped SNS app UIDs may call it; no network involved.
 public class HookBridgeProvider extends ContentProvider {
     private static final long TIMEOUT_MS = 8000;
     private static final int CACHE_CAP = 200;
@@ -65,7 +68,21 @@ public class HookBridgeProvider extends ContentProvider {
         return handle(method, extras);
     }
 
+    private boolean isAllowedCaller() {
+        int uid = Binder.getCallingUid();
+        if (uid == Process.myUid()) return false;
+        Context ctx = getContext();
+        if (ctx == null) return false;
+        String[] pkgs = ctx.getPackageManager().getPackagesForUid(uid);
+        if (pkgs == null) return false;
+        for (String pkg : pkgs) {
+            if (SnsAccessibilityService.ALLOWED_PACKAGES.contains(pkg)) return true;
+        }
+        return false;
+    }
+
     private Bundle handle(String method, Bundle extras) {
+        if (!isAllowedCaller()) throw new SecurityException("caller not allowed");
         Bundle out = new Bundle();
         if (getContext() == null) {
             out.putBoolean("enabled", false);
