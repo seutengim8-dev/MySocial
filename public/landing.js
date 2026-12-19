@@ -21,7 +21,7 @@
     if (isIOS) {
       note.textContent = "iPhone에서는 APK가 문서로 보여요. “앱으로 열기” → 공유 → 홈 화면에 추가를 누르면 앱처럼 설치되고, 네이티브 앱은 IPA를 사이드로드해서 설치해요.";
     } else if (isAndroid) {
-      note.textContent = "Chrome에서 다운로드하면 설치 화면이 바로 열려요. \"앱이 차단되었습니다\"가 뜨면 아래 설치 차단 해결 방법을 따라 해 주세요. 카카오톡·인스타그램 인앱 브라우저에서는 Chrome으로 다시 열어 주세요.";
+      note.textContent = "Chrome에서 다운로드하면 설치 화면이 바로 열려요. \"기기 보호를 위해 앱이 차단되었습니다\"가 뜨면 아래 설치 안내를 확인해 주세요. 카카오톡·인스타그램 인앱 브라우저에서는 Chrome으로 다시 열어 주세요.";
     } else {
       note.textContent = "컴퓨터에서는 [PC/Mac에 앱으로 설치]를 누른 뒤 Chrome·Edge 주소창의 설치 아이콘 또는 앱 설정의 [앱으로 설치]를 누르면 바탕화면·작업표시줄·Dock에 설치돼요. (macOS Safari는 파일 → Dock에 추가)";
     }

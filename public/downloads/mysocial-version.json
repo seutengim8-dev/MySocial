@@ -1,9 +1,9 @@
 {
-  "versionCode": 24,
-  "versionName": "5.3.4",
+  "versionCode": 25,
+  "versionName": "5.3.5",
   "url": "/downloads/mysocial.apk",
-  "sha256": "a2ff7fc23144434899687855a508af19599edb5afe04c77ede778ea372760ec0",
+  "sha256": "19b1abf9c54a3804eaa6ce52c4db7f75f92875ba7026eb891d6fb516b1fc8e6f",
   "size": 31083023,
-  "notes": "앱 업데이트 시 LSPosed 훅 함께 갱신",
-  "publishedAt": "2026-12-17T12:03:30.563Z"
+  "notes": "설치 차단 안내 정책 정리",
+  "publishedAt": "2026-12-19T08:20:11.918Z"
 }

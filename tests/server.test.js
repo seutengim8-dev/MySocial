@@ -45,7 +45,10 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(html, /id="blocked-android"/);
     assert.match(html, /id="blocked-ios"/);
     assert.match(html, /Play Protect/);
-    assert.match(html, /Play 프로텍트로 앱 검사/);
+    assert.doesNotMatch(html, /Play 프로텍트로 앱 검사/);
+    assert.doesNotMatch(html, /자동 차단을 잠시|자동 차단 끄기/);
+    assert.match(html, /끄지 마세요/);
+    assert.match(html, /기기 보호를 위해 앱이 차단되었습니다/);
     assert.match(html, /개발자 모드/);
     assert.equal(res.headers.get("x-content-type-options"), "nosniff");
   });
@@ -64,7 +67,9 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(html, /id="restrictedHint"/);
     assert.match(html, /id="restrictedSettingsBtn"/);
     assert.match(html, /제한된 설정 허용/);
-    assert.match(html, /Play 프로텍트로 앱 검사/);
+    assert.doesNotMatch(html, /Play 프로텍트로 앱 검사/);
+    assert.doesNotMatch(html, /자동 차단/);
+    assert.match(html, /기기 보호를 위해 앱 차단됨/);
     assert.match(html, /id="toggleTranslateAll"/);
     assert.match(html, /id="setTranslateAll"/);
     assert.match(html, /id="translateAllHint"/);

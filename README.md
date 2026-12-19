@@ -80,12 +80,12 @@ JAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-17..." ANDROID_HOME="C:/Users/Y
 
 - 앱을 열거나 다시 포그라운드로 돌아올 때 `GET /api/app-version`을 확인해 `versionCode`가 높으면 상단에 "새 버전" 카드를 띄운다(30초 스로틀, 설정 탭의 "업데이트 확인"으로 수동 확인 가능).
 - [지금 업데이트] → 앱 내부에서 `/downloads/mysocial.apk`를 내려받아 **SHA-256 검증** → `PackageInstaller` 세션으로 시스템 설치 화면을 띄운다. 서명이 같은 릴리스 키이므로 제거·재설치 없이 데이터가 유지된 채 덮어쓴다. 안드로이드 정책상 비시스템 앱은 마지막 설치 확인 버튼([업데이트]) 한 번은 사용자가 눌러야 하며, 최초 1회 "출처를 알 수 없는 앱 설치" 허용(`REQUEST_INSTALL_PACKAGES` + `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES`)이 필요하다.
-- Play Protect가 업데이트 설치를 "앱이 차단됨"으로 막으면 설치 차단 대응과 동일하게 Play 프로텍트 검사를 잠시 끄고 [업데이트]를 누른다.
+- Play Protect가 업데이트 설치를 "기기 보호를 위해 앱 차단됨"으로 막으면 보안 설정을 끄거나 우회하지 않고, 설치를 멈춘 뒤 PWA(`/app/`)를 사용하거나 Play 스토어 정식 배포를 기다린다.
 - 웹·PC(PWA)는 네트워크 우선 서비스 워커로 열 때 자동 최신화된다. iOS는 사이드로드 서명 제약상 앱 내 자가 설치가 불가능해 Sideloadly/AltStore 재서명이 필요하다.
 
 ## 설치 차단 대응
 
-- **Android Play Protect "앱이 차단됨" 반복**: 우리 앱은 `BIND_ACCESSIBILITY_SERVICE`를 선언하므로 Google Play Protect가 인터넷 경유 설치를 자동 차단한다(구글 개발자 가이드의 "App blocked to protect your device"). "무시하고 설치"만 누르면 검사가 켜져 있어 계속 다시 뜬다. 설치 중 Play 스토어 → 프로필 → Play 프로텍트 → ⚙ → **Play 프로텍트로 앱 검사 끄기** → APK 설치 → 설치 후 다시 켜기. 삼성 기기는 **자동 차단(Auto Blocker)** 도 잠시 끈다. 검사를 끌 수 없으면(고급 보호 등) 차단·만료가 없는 PWA(`/app/`)를 사용한다.
+- **Android Play Protect "기기 보호를 위해 앱 차단됨"**: 우리 앱은 `BIND_ACCESSIBILITY_SERVICE`를 선언하므로 Google Play Protect가 스토어 밖 설치를 차단할 수 있다. 정책상 Play Protect 검사 끄기·삼성 자동 차단 끄기·보안 우회 방법은 안내하지 않는다. 사용자에게는 (1) 공식 사이트에서 받은 파일인지 SHA-256으로 확인, (2) Android가 [설치]를 허용할 때만 사용자가 직접 선택, (3) 차단이 계속되면 차단·만료가 없는 PWA(`/app/`) 사용, (4) 근본 해결은 Play 스토어 정식 배포 또는 Play Protect 검토 요청임을 안내한다.
 - **Android 13+ 접근성 서비스가 안 켜질 때("제한된 설정")**: (1) 설정 → 접근성 → MySocial을 한 번 켜 봐 "제한된 설정" 경고를 띄우고 **확인**, (2) 앱 아이콘 길게 → 앱 정보 → 우측 상단 ⋮ → **제한된 설정 허용** → 지문/PIN 확인, (3) 접근성으로 돌아가 **켜기 → 허용**; 이미 켜져 있었다면 **껐다가 다시 켜기**. 매니페스트의 서비스는 공식 문서대로 `android:exported="true"` + `BIND_ACCESSIBILITY_SERVICE`로 선언하며, 앱은 `onServiceConnected` 바인딩 여부(`accessibilityBound`)를 확인해 "켜짐이지만 차단됨" 상태를 감지하고 앱 정보 버튼으로 안내한다. 장기적으로는 Play 스토어 배포 또는 Play Protect 이의신청(무료, 텍스트 번역 유틸리티는 허용 사례)으로 근본 해결 가능.
 - **iOS**: IPA는 Sideloadly/AltStore로 무료 Apple ID 서명 후 설치. 설정 → 일반 → VPN 및 기기 관리 → **개발자 신뢰**, iOS 16+는 설정 → 개인정보 보호 및 보안 → **개발자 모드** 켜기. 무료 서명은 7일 후 다시 서명.
 - 앱 자체에서 OS 차단을 없앨 수는 없어서(비공식 배포 특성), 랜딩 `#blocked` 섹션과 앱 설정의 "설치가 차단될 때" 카드에 단계별 안내를 제공하고, 차단·만료가 없는 PWA 설치 경로(`/app/`)를 함께 안내한다.

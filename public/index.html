@@ -173,7 +173,7 @@ footer a{color:var(--muted);margin-right:14px}
             <a class="btn ghost" id="hookApkBtn" href="/downloads/mysocial-hook.apk" type="application/vnd.android.package-archive" download="mysocial-hook.apk">훅 모듈 APK (루팅·LSPosed 전용)</a>
             <a class="btn ghost" href="/app/">앱(PWA)으로 열기</a>
           </div>
-          <a class="blocked-link" href="#blocked-android">🚫 "앱이 차단되었습니다"가 뜨나요? 해결 방법 →</a>
+          <a class="blocked-link" href="#blocked-android">🚫 "기기 보호를 위해 앱이 차단되었습니다"가 뜨나요? 안내 보기 →</a>
         </div>
         <div class="plat" id="desktop">
           <h3>💻 Windows · macOS</h3>
@@ -203,20 +203,19 @@ footer a{color:var(--muted);margin-right:14px}
       </div>
 
       <div class="blocked" id="blocked">
-        <h3>🚫 "앱이 차단되었습니다"가 뜰 때</h3>
-        <p class="blocked-intro">MySocial은 Google Play·App Store 밖에서 직접 설치하는 앱이라, 기기 보안 기능이 설치를 막을 수 있어요. 앱에 문제가 있어서가 아니라 등록되지 않은 출처라서 뜨는 안내예요. 아래 순서대로 허용하면 설치돼요. (설치 후에는 다시 켜 두세요.)</p>
+        <h3>🚫 "기기 보호를 위해 앱이 차단되었습니다"가 뜰 때</h3>
+        <p class="blocked-intro">MySocial은 Google Play·App Store 밖에서 직접 설치하는 앱이라, 기기 보안 기능이 설치를 차단할 수 있어요. 보안 기능을 끄거나 우회하는 방법은 안내하지 않으며, 아래의 안전한 방법을 이용해 주세요.</p>
         <div class="blocked-grid">
           <div class="blocked-card" id="blocked-android">
             <h4>🤖 Android — 앱이 차단됨 / 설치 안 됨</h4>
             <ol>
-              <li><b>"무시하고 설치"를 눌러도 창이 계속 다시 뜨면</b>: MySocial은 접근성 서비스(화면 문자 읽기)를 쓰는 앱이라 Play Protect가 설치를 자동으로 계속 차단해요. <b>설치하는 동안만</b> 검사를 꺼야 창이 안 떠요.</li>
-              <li><b>Play 프로텍트 검사 끄기</b>: Play 스토어 → 오른쪽 위 <b>프로필</b> → <b>Play 프로텍트</b> → ⚙(설정) → <b>Play 프로텍트로 앱 검사</b>를 <b>끄기</b> → APK 파일을 다시 열어 <b>설치</b>를 눌러요.</li>
-              <li>설치가 끝나면 <b>Play 프로텍트로 앱 검사</b>를 다시 켜요. (다음 업데이트를 설치할 때 또 뜨면 같은 방법으로 잠시 꺼요.)</li>
-              <li><b>삼성 자동 차단(Auto Blocker)</b>: 설정 → <b>보안 및 개인정보 보호</b> → <b>자동 차단</b>을 잠시 끄고 설치한 뒤 다시 켜요.</li>
+              <li><b>왜 차단되나요?</b>: MySocial은 접근성 서비스(화면 문자 읽기)를 사용하는 앱이라, Play 스토어 밖에서 받은 APK는 Play Protect가 기기 보호를 위해 설치를 차단할 수 있어요. 이는 정상적인 기기 보호 동작이며, MySocial은 Play Protect나 기기 보안 설정을 끄는 방법을 안내하지 않아요.</li>
+              <li><b>공식 사이트에서 받은 파일인지 확인</b>: 다운로드 화면에 표시된 SHA-256과 내려받은 파일이 일치하는지 확인해요. Android가 [설치] 버튼을 제공할 때만 사용자가 직접 선택해 설치할 수 있고, 차단이 계속되면 설치가 진행되지 않아요.</li>
+              <li><b>차단이 계속되면 PWA를 사용하세요</b>: 아래 <b>PWA로 설치</b>를 누르거나 /app/을 열어 홈 화면에 추가하면 차단·만료 없이 문장·음성 통역, 톤 검사, 관계 온도계, 기록을 쓸 수 있어요. (다른 앱 화면 자동 감지·플로팅 창은 Android APK 전용)</li>
               <li><b>"출처를 알 수 없는 앱"</b>: 안내의 <b>설정</b>을 눌러 파일을 연 앱(Chrome·삼성 인터넷)의 <b>앱 설치 허용</b>을 켜요. 또는 설정 → 애플리케이션 → <b>특별한 접근</b> → <b>출처를 알 수 없는 앱 설치</b> → Chrome 허용.</li>
               <li><b>실시간 기능을 켤 때</b> (Android 13 이상): ① 설정 → <b>접근성</b> → MySocial을 <b>한 번 켜 봐</b> "제한된 설정" 창이 뜨면 <b>확인</b> ② 설정 → 애플리케이션 → <b>MySocial</b> → 오른쪽 위 ⋮ → <b>제한된 설정 허용</b> → 지문/PIN 확인 ③ 접근성으로 돌아가 <b>켜기</b> → <b>허용</b>. 이미 켜져 있다면 <b>껐다가 다시 켜기</b>.</li>
             </ol>
-            <p class="blocked-note">Play 프로텍트 설정이 회색으로 잠겨 있거나 <b>고급 보호(Advanced Protection)</b>가 켜져 있으면 검사를 끌 수 없어요. 그럴 때는 아래 PWA 설치를 쓰면 차단 없이 바로 쓸 수 있어요. APK는 릴리스 키로 서명되어 있으며, 다운로드 화면에 표시된 SHA-256으로 파일을 확인할 수 있어요.</p>
+            <p class="blocked-note">Play Protect나 삼성 자동 차단 같은 기기 보안 기능은 끄지 마세요. 차단이 계속되면 PWA 설치를 쓰거나, Google Play 정식 배포·Play Protect 검토 요청을 통한 허용을 기다려 주세요. APK는 릴리스 키로 서명되어 있으며, 다운로드 화면에 표시된 SHA-256으로 파일을 확인할 수 있어요.</p>
           </div>
           <div class="blocked-card" id="blocked-ios">
             <h4>🍎 iPhone · iPad — 설치 차단 / 확인되지 않은 개발자</h4>
