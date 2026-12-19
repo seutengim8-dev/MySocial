@@ -8,7 +8,7 @@ SNS 앱이 아니라, **모든 SNS를 더 잘 쓰도록 도와주는 앱**이야
 - **관계 온도계**: 대화의 말투·빈도·관심 표현·답장 흐름을 분석해 관계 온도를 예측한다.
 - **공유 연동**: 다른 앱에서 문장을 공유하면 톤 검사 화면이 바로 열린다.
 
-모든 분석은 기기에서만 처리되고, 서버에는 어떤 대화 내용도 저장되지 않는다.
+Android·iOS 앱의 분석은 기기에서만 처리되고, 서버에는 어떤 대화 내용도 저장되지 않는다. PC 선택 번역은 기기 내 번역을 우선 사용하고, 준비되지 않았을 때만 선택한 문장을 Google 번역으로 전송한다(MySocial 서버 저장 없음).
 
 ## 구조
 
@@ -17,6 +17,7 @@ SNS 앱이 아니라, **모든 SNS를 더 잘 쓰도록 도와주는 앱**이야
 - `android/` — Capacitor Android 프로젝트. 접근성 서비스(채팅 감지·번역), 플로팅 오버레이, 음성 통역 서비스, ML Kit 번역 플러그인 포함.
 - `ios/` — Capacitor iOS 프로젝트. `SnsAssistant` 플러그인(ML Kit Translate, SFSpeechRecognizer+AVSpeechSynthesizer 음성 통역), 공유 시트 확장(`ios/App/ShareExtension`, `mysocial://share` URL 스킴).
 - `public/` — 랜딩/다운로드 페이지와 `downloads/mysocial.apk`, 버전 메타.
+- `desktop/` — Windows 선택 번역 Electron 앱(전역 단축키 + 항상 위 오버레이).
 - `tests/` — Node 내장 테스트.
 
 ## iOS 앱
@@ -35,6 +36,15 @@ iOS는 다른 앱 화면을 읽거나 전역 오버레이를 띄울 수 없어�
 - PC 앱에서 바로 되는 것: 문장 통역(Chrome 내장 Translator API, 모델 다운로드 후 오프라인), 음성 통역(Web Speech API + TTS), 톤 검사, 관계 온도계, 최근 기록(localStorage). 서비스 워커가 셸을 캐시해 오프라인에서도 톤·온도계·기록이 동작한다.
 - 다른 앱 메시지 자동 감지·플로팅 창·실시간 톤 경고는 OS 샌드박스 제약으로 Android 앱에서만 지원한다. iPhone과 PC 브라우저는 다른 앱 화면을 읽을 수 없어, 앱 안에서 번역·음성 통역·붙여넣기 분석으로 동작한다. (앱 안의 실시간 관계 온도 카드는 기록이 쌓일 때마다 자동 갱신된다.)
 - macOS Safari는 **파일 → Dock에 추가**로 설치할 수 있다.
+
+### Windows 선택 번역 앱 (`desktop/`)
+
+- 카카오톡 PC·디스코드·브라우저 등 아무 앱에서 문장을 선택하고 **Ctrl+Alt+T**를 누르면, 선택한 문장을 읽어 항상 위 작은 창에 번역을 보여준다. 화면 자동 캡처·OCR·다른 앱 자동 읽기는 하지 않는다.
+- Electron 앱은 메인 창에서 `/app/`을 열고 트레이에 상주한다. 전역 단축키가 동작하도록 창을 닫아도 트레이에서 계속 실행되며, 트레이 메뉴의 **종료**로 끝낸다.
+- 번역은 메인 창의 Chrome 내장 Translator API(온디바이스)를 우선 사용하고, 모델이 준비되지 않았거나 내장 번역을 쓸 수 없을 때만 `/desktop/lib/translate.js`의 Google 번역으로 넘어간다. 이때도 선택·복사된 문장만 전송하며 MySocial 서버에는 저장하지 않는다. 오버레이에 현재 처리 방식(기기 내 번역/Google 번역)을 표시한다.
+- 로컬 실행: `cd desktop && npm ci && npm start`. Windows 패키징: `npm run dist:win` → `desktop/dist/MySocial-PC.exe`. macOS 패키징은 macOS에서 `npm run dist:mac`.
+- CI: `.github/workflows/build-desktop.yml`이 Windows 러너에서 portable EXE와 SHA-256을 빌드해 GitHub Release `pc-latest`에 올린다. 서명되지 않은 선택 실행 파일이라 SmartScreen 경고가 표시될 수 있으므로, 공식 릴리스의 SHA-256과 일치할 때만 실행하도록 안내한다.
+- macOS는 별도 네이티브 빌드 대신 기존 PWA 설치를 사용한다. macOS에서 Electron 빌드를 하려면 `npm run dist:mac`으로 DMG를 만들 수 있다(서명 없음). macOS에서 선택 문장 복사(⌘+C 시뮬레이션)를 쓰려면 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에서 MySocial을 허용해야 한다.
 
 ## Android 실시간 온도·톤
 
@@ -94,5 +104,6 @@ JAVA_HOME="C:/Program Files/Eclipse Adoptium/jdk-17..." ANDROID_HOME="C:/Users/Y
 
 - Render Free 한 대, `main` 푸시 시 자동 배포 (`render.yaml`).
 - iOS IPA: `.github/workflows/build-ios.yml`이 macOS 러너에서 빌드 후 Release `ios-latest`에 `mysocial.ipa` 업로드.
+- Windows 선택 번역 앱: `.github/workflows/build-desktop.yml`이 `desktop/**` 변경 시 `MySocial-PC.exe`와 SHA-256을 빌드해 Release `pc-latest`에 업로드.
 - 상태 확인: `GET /api/health`
 - Android 다운로드가 문서로 열리면 Chrome 등 브라우저에서 열기(인앱 브라우저 제한). iPhone에서는 APK 대신 홈 화면 추가 또는 IPA 사이드로드 사용.

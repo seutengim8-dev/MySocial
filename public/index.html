@@ -67,6 +67,13 @@ h2{font-size:clamp(22px,3vw,30px);letter-spacing:-.02em;margin:0 0 8px}
 .plat .btn-row{display:flex;flex-wrap:wrap;gap:8px}
 .plat a.btn{display:inline-flex;padding:10px 15px;border-radius:12px;text-decoration:none;font-weight:750;font-size:14px;color:#fff;background:linear-gradient(120deg,var(--blue),#8b72f4)}
 .plat a.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+.pc-app{margin-top:14px;padding:14px;border-radius:14px;background:rgba(84,214,208,.06);border:1px solid rgba(84,214,208,.3)}
+.pc-app h4{margin:0 0 6px;font-size:14px;display:flex;align-items:center;gap:8px}
+.pc-app h4 span{margin-left:auto;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;color:#a5f3fc;background:rgba(84,214,208,.15);border:1px solid rgba(84,214,208,.35)}
+.pc-app p{margin:0 0 10px;color:var(--muted);font-size:12.5px;line-height:1.55}
+.pc-app .btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.pc-app .pc-note{margin:8px 0 0;font-size:11.5px;color:#7f92b5}
+kbd{padding:1px 5px;border-radius:5px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14);font:11px/1.4 ui-monospace,Consolas,monospace;color:#dbe7ff}
 .privacy{margin-top:28px;padding:18px 20px;border-radius:18px;background:rgba(84,214,208,.07);border:1px solid rgba(84,214,208,.28);font-size:14px;color:#c9f5f2}
 .blocked{margin-top:18px;padding:22px;border-radius:20px;background:rgba(251,191,36,.06);border:1px solid rgba(251,191,36,.32)}
 .blocked h3{margin:0 0 8px;font-size:19px;display:flex;align-items:center;gap:8px}
@@ -187,6 +194,16 @@ footer a{color:var(--muted);margin-right:14px}
             <a class="btn ghost" href="/app/?tab=settings">설치 화면 열기</a>
           </div>
           <p style="margin:10px 0 0;color:var(--muted);font-size:12px">macOS Safari는 메뉴 <b>파일 → Dock에 추가</b>로 설치해요. 웹 앱 번역은 브라우저 내장 번역(Chrome·Edge)을 사용해요.</p>
+          <div class="pc-app" id="pcApp">
+            <h4>빠른 선택 번역 앱 <span>Windows 선택</span></h4>
+            <p>카톡 PC·디스코드에서 문장을 선택하고 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd>를 누르면 항상 위 번역 창이 떠요. 화면을 자동으로 캡처하거나 다른 앱을 읽지 않아요.</p>
+            <div class="btn-row">
+              <a class="btn" id="pcAppBtn" href="https://github.com/seutengim8-dev/MySocial/releases/download/pc-latest/MySocial-PC.exe" rel="noopener">PC 앱 다운로드 (Windows)</a>
+              <a class="btn ghost" href="https://github.com/seutengim8-dev/MySocial/releases/download/pc-latest/MySocial-PC.exe.sha256" rel="noopener">SHA-256 확인</a>
+            </div>
+            <p class="pc-note">선택한 문장은 번역에만 사용되고 MySocial 서버에는 저장하지 않아요. 기기 내 번역을 우선 사용하고, 준비되지 않았을 때만 Google 번역으로 전송해 번역해요. 단축키 없이 쓰려면 위의 PC PWA 설치를 사용해 주세요.</p>
+            <p class="pc-note">서명되지 않은 선택 실행 파일이라 Windows SmartScreen 경고가 표시될 수 있어요. 공식 GitHub 릴리스의 SHA-256과 일치할 때만 실행해 주세요.</p>
+          </div>
         </div>
         <div class="plat" id="ios">
           <h3>🍎 iPhone · iPad</h3>

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>MySocial 선택 번역</title>
+<link rel="stylesheet" href="./overlay.css">
+</head>
+<body>
+<div class="panel">
+  <header class="bar">
+    <span class="logo">M</span>
+    <div class="titles">
+      <b>MySocial</b>
+      <small id="lang">선택 번역</small>
+    </div>
+    <button id="closeBtn" class="icon" type="button" title="닫기" aria-label="닫기">×</button>
+  </header>
+
+  <main class="body">
+    <section class="block">
+      <div class="label-row"><span class="label">원문</span><span id="count" class="meta"></span></div>
+      <p id="source" class="source">문장을 선택하고 단축키를 누르면 여기에 번역이 나타나요.</p>
+    </section>
+    <section class="block result">
+      <div class="label-row"><span class="label">번역</span><span id="engine" class="meta"></span></div>
+      <p id="translated" class="translated">선택한 문장을 기다리는 중이에요.</p>
+      <p id="error" class="error hidden"></p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span id="privacy" class="privacy">선택한 문장만 번역해요 · 60초 후 닫힘</span>
+    <div class="actions">
+      <button id="appBtn" class="ghost" type="button">앱 열기</button>
+      <button id="copyBtn" class="primary" type="button" disabled>복사</button>
+    </div>
+  </footer>
+</div>
+<script src="./overlay.js"></script>
+</body>
+</html>

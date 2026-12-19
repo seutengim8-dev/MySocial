@@ -23,7 +23,7 @@
     } else if (isAndroid) {
       note.textContent = "Chrome에서 다운로드하면 설치 화면이 바로 열려요. \"기기 보호를 위해 앱이 차단되었습니다\"가 뜨면 아래 설치 안내를 확인해 주세요. 카카오톡·인스타그램 인앱 브라우저에서는 Chrome으로 다시 열어 주세요.";
     } else {
-      note.textContent = "컴퓨터에서는 [PC/Mac에 앱으로 설치]를 누른 뒤 Chrome·Edge 주소창의 설치 아이콘 또는 앱 설정의 [앱으로 설치]를 누르면 바탕화면·작업표시줄·Dock에 설치돼요. (macOS Safari는 파일 → Dock에 추가)";
+      note.textContent = "컴퓨터에서는 [PC/Mac에 앱으로 설치]를 누른 뒤 Chrome·Edge 주소창의 설치 아이콘 또는 앱 설정의 [앱으로 설치]를 누르면 바탕화면·작업표시줄·Dock에 설치돼요. (macOS Safari는 파일 → Dock에 추가) 더 빠른 선택 번역이 필요하면 아래 설치 섹션의 Windows 선택 번역 앱(Ctrl+Alt+T)을 사용할 수 있어요.";
     }
   }
 

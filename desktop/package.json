@@ -1,0 +1,62 @@
+{
+  "name": "mysocial-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MySocial PC — select text in any app, press a shortcut, read the translation in an always-on-top overlay",
+  "main": "main.js",
+  "author": "MySocial",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win portable --x64 --publish never",
+    "dist:mac": "electron-builder --mac dmg --arm64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.seutengim8.mysocial.desktop",
+    "productName": "MySocial",
+    "copyright": "MySocial",
+    "asar": true,
+    "compression": "normal",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**/*",
+      "overlay/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "artifactName": "MySocial-PC.exe"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64"]
+        }
+      ],
+      "category": "public.app-category.social-networking",
+      "icon": "assets/icon.png",
+      "artifactName": "MySocial-PC-mac.dmg"
+    },
+    "linux": {
+      "target": ["AppImage"],
+      "category": "Network",
+      "icon": "assets/icon.png"
+    }
+  }
+}

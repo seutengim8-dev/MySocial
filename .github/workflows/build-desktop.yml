@@ -1,0 +1,58 @@
+name: Build Windows desktop app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - ".github/workflows/build-desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build MySocial PC
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+
+      - name: Package portable Windows app
+        working-directory: desktop
+        run: npm run dist:win
+
+      - name: Write SHA-256 checksum
+        shell: bash
+        working-directory: desktop/dist
+        run: sha256sum MySocial-PC.exe > MySocial-PC.exe.sha256
+
+      - name: Publish pc-latest release
+        shell: bash
+        run: |
+          NOTES="MySocial PC 선택 번역 앱 (Windows 10/11 64비트)\n\n- 설치 없이 실행하는 portable EXE\n- 카톡 PC·디스코드 등에서 문장 선택 후 Ctrl+Alt+T\n- 선택한 문장만 번역하며 화면 자동 캡처·OCR은 하지 않음\n- MySocial 서버에는 대화 내용을 저장하지 않음\n- 서명되지 않은 선택 실행 파일이므로 공식 릴리스의 SHA-256과 일치할 때만 실행\n\n체크섬: MySocial-PC.exe.sha256"
+          if gh release view pc-latest >/dev/null 2>&1; then
+            gh release edit pc-latest --title "MySocial PC (latest)" --notes "$NOTES" --prerelease
+          else
+            gh release create pc-latest --title "MySocial PC (latest)" --notes "$NOTES" --prerelease --target "$GITHUB_SHA"
+          fi
+          gh release upload pc-latest desktop/dist/MySocial-PC.exe desktop/dist/MySocial-PC.exe.sha256 --clobber
