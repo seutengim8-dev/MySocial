@@ -10,6 +10,21 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
+        <!-- Built-in LSPosed module: this APK is also the module (rooted + LSPosed devices only).
+             Hook code: com.seutengim8.mysocial.hook.HookEntry (assets/xposed_init). -->
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="SNS 앱 말풍선의 원문을 번역문으로 직접 바꿉니다. (루팅 + LSPosed 필요, 다른 앱을 열면 자동으로 원복/일시정지)" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="82" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
+
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:name=".MainActivity"
