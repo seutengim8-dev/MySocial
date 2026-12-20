@@ -20,6 +20,11 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // Xposed API (compileOnly) for the built-in LSPosed module
+        maven {
+            url 'https://api.xposed.info/'
+            content { includeGroup 'de.robv.android.xposed' }
+        }
     }
 }
 
