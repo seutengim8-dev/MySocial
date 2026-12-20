@@ -221,7 +221,7 @@
         <label class="switch"><input type="checkbox" id="setTranslateAll"><span>전체 번역 (지원 SNS 앱 메시지를 말풍선 모양 그대로 자동 양방향 번역)</span></label>
         <label class="switch"><input type="checkbox" id="setAllowOtherApps"><span>실시간 타 앱 번역 (SNS 외 앱의 화면 글자도 번역)</span></label>
         <p class="hint">켜면 SNS 외 앱에서도 보이는 글자를 실시간으로 번역해요. 은행·결제·문자/OTP·설정·시스템 화면과 비밀번호 입력창은 제외됩니다.</p>
-        <p class="hint">루팅 + LSPosed 기기에 선택 설치하는 훅 모듈을 쓰면 말풍선 원문을 번역문으로 직접 바꿔요. 다른 앱(은행 앱 포함)으로 전환하면 즉시 원문으로 복원돼요.</p>
+        <p class="hint">일반 자동 번역은 MySocial APK만으로 동작해요. 앱이 허용하면 말풍선 텍스트를 직접 바꾸고, 아니면 번역을 같은 위치에 덧그려요. LSPosed는 필요하지 않아요.</p>
         <label class="switch"><input type="checkbox" id="setTts"><span>음성 통역 결과를 소리로 읽어주기</span></label>
         <label class="switch"><input type="checkbox" id="setToneWarn"><span>톤 경고 사용</span></label>
       </div>
@@ -234,8 +234,8 @@
       </div>
 
       <div class="card" id="hookCard">
-        <h2>LSPosed 훅 모듈 (루팅 기기 전용)</h2>
-        <p class="muted">루팅 + LSPosed 기기에서 말풍선 원문을 번역문으로 직접 바꿔요. 선택 사항이며, 다른 앱(은행 앱 포함)으로 전환하면 즉시 원문으로 복원돼요. 앱 업데이트 시 설치된 훅도 함께 업데이트돼요.</p>
+        <h2>고급 선택 기능: LSPosed 훅 모듈 (루팅 기기 전용)</h2>
+        <p class="muted">일반 MySocial 사용에는 필요하지 않아요. 일부 앱에서 접근성 텍스트 변경이 허용되지 않을 때 직접 교체를 시도하는 선택 기능이에요. 루팅과 LSPosed를 별도로 구성한 기기에서만 쓸 수 있으며, 다른 앱(은행 앱 포함)으로 전환하면 원문으로 복원돼요. 앱 업데이트 시 설치된 훅도 함께 업데이트돼요.</p>
         <button class="btn ghost" id="hookInstallBtn" type="button">훅 모듈 설치·업데이트</button>
         <p class="hint" id="hookHint">아직 설치되지 않았어요.</p>
       </div>

@@ -38,7 +38,10 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(html, /MySocial/);
     assert.match(html, /mysocial\.apk/);
     assert.match(html, /mysocial-hook\.apk/);
-    assert.match(html, /훅 모듈 APK/);
+    assert.match(html, /MySocial 앱만으로 자동 번역이 동작/);
+    assert.match(html, /LSPosed는 일반 사용에 필요하지 않아요/);
+    assert.match(html, /고급 선택 기능: LSPosed 훅 모듈/);
+    assert.match(html, /선택 훅 모듈 APK 다운로드/);
     assert.match(html, /releases\/download\/ios-latest\/mysocial\.ipa/);
     assert.match(html, /id="desktop"/);
     assert.match(html, /PC\/Mac에 앱으로 설치/);
@@ -79,6 +82,7 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(html, /id="hookCard"/);
     assert.match(html, /id="hookInstallBtn"/);
     assert.match(html, /id="hookHint"/);
+    assert.match(html, /일반 자동 번역은 MySocial APK만으로 동작/);
     assert.match(html, /훅 모듈 설치·업데이트/);
     assert.match(html, /자동 업데이트/);
     const appJs = await fetch(`${base}/app/app.js`);

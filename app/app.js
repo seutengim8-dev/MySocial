@@ -369,11 +369,11 @@
     const hookHint = $("hookHint");
     if (hookHint) {
       if (!isNative || !isAndroid) {
-        hookHint.textContent = "Android 앱에서 루팅 + LSPosed 기기에만 선택 설치할 수 있어요.";
+        hookHint.textContent = "기본 자동 번역에는 필요하지 않아요. 이 고급 선택 기능은 루팅 + LSPosed 기기에서만 설치할 수 있어요.";
       } else if (status && status.hookInstalled) {
         hookHint.textContent = `설치됨: v${status.hookVersionName || status.hookVersionCode}. 앱 업데이트 시 훅도 함께 업데이트돼요.`;
       } else {
-        hookHint.textContent = "아직 설치되지 않았어요. 루팅 + LSPosed 기기에서만 동작하며, 설치 후 LSPosed에서 모듈을 켜고 범위를 선택하세요.";
+        hookHint.textContent = "기본 MySocial 번역에는 필요하지 않아요. 이 고급 모듈은 루팅 + LSPosed 기기에서만 동작하며, 설치 후 LSPosed에서 모듈을 켜고 범위를 선택하세요.";
       }
     }
   }
@@ -613,7 +613,7 @@
     if (hookBtn) {
       hookBtn.addEventListener("click", async () => {
         if (!isNative || !isAndroid || !native || typeof native.downloadAndInstallHook !== "function") {
-          toast("Android 앱에서 루팅 + LSPosed 기기에 선택 설치할 수 있어요.");
+          toast("기본 번역에는 필요하지 않은 선택 기능이에요. 루팅 + LSPosed Android 기기에서만 설치할 수 있어요.");
           return;
         }
         hookBtn.disabled = true;
