@@ -38,7 +38,8 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(html, /MySocial/);
     assert.match(html, /mysocial\.apk/);
     assert.match(html, /mysocial-hook\.apk/);
-    assert.match(html, /MySocial 앱만으로 자동 번역이 동작/);
+    assert.match(html, /MySocial 앱에서/);
+    assert.match(html, /MySocial 훅 켜기/);
     assert.match(html, /LSPosed는 일반 사용에 필요하지 않아요/);
     assert.match(html, /고급 선택 기능: LSPosed 훅 모듈/);
     assert.match(html, /선택 훅 모듈 APK 다운로드/);
@@ -74,6 +75,7 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.doesNotMatch(html, /자동 차단/);
     assert.match(html, /기기 보호를 위해 앱 차단됨/);
     assert.match(html, /id="toggleTranslateAll"/);
+    assert.match(html, /id="enableMySocialHookBtn"/);
     assert.match(html, /id="setTranslateAll"/);
     assert.match(html, /id="translateAllHint"/);
     assert.match(html, /전체 번역/);
@@ -98,6 +100,8 @@ test("다운로드 껍데기 서버", async (t) => {
     assert.match(appJsText, /updateProgress/);
     assert.match(appJsText, /translateAll/);
     assert.match(appJsText, /setTranslateAll/);
+    assert.match(appJsText, /await setTranslateAll\(true, false\)/);
+    assert.match(appJsText, /openAccessibilitySettings/);
     const wt = await fetch(`${base}/app/core/web-translate.js`);
     assert.equal(wt.status, 200);
     const js = await fetch(`${base}/app/core/tone.js`);

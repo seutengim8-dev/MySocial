@@ -227,7 +227,7 @@
       return;
     }
     hint.textContent = on
-      ? "ON: 화면에 보이는 상대·내 메시지의 원문 자리에 원래 말풍선과 같은 색·모양으로 번역문이 바로 표시돼요. (예: 영어 메시지가 한국어로 자동 번역)"
+      ? "ON: MySocial 내장 훅이 지원 SNS의 상대·내 메시지를 번역해요. 앱이 텍스트 변경을 허용하면 원문을 바꾸고, 아니면 같은 위치에 번역을 덧그려요. LSPosed·루트는 필요하지 않아요."
       : "OFF: 화면 자동 번역을 멈춰요. 톤 경고와 실시간 관계 온도만 동작해요.";
   }
 
@@ -247,8 +247,9 @@
   function setTranslateAll(on, notify) {
     state.settings.translateAll = !!on;
     syncSettingsUI();
-    saveSettings();
+    const saved = saveSettings();
     if (notify) toast(on ? "전체 번역을 켰어요." : "전체 번역을 껐어요.");
+    return saved;
   }
 
   function bindSettingsUI() {
@@ -287,6 +288,30 @@
       state.settings.toneWarn = $("setToneWarn").checked;
       saveSettings();
     });
+    const enableHookBtn = $("enableMySocialHookBtn");
+    if (enableHookBtn) {
+      enableHookBtn.addEventListener("click", async () => {
+        if (!isNative || !isAndroid || !native) {
+          toast("내장 MySocial 훅은 Android 앱에서 사용할 수 있어요.");
+          return;
+        }
+        enableHookBtn.disabled = true;
+        try {
+          await setTranslateAll(true, false);
+          await refreshStatus();
+          if (state.status && state.status.accessibility && state.status.accessibilityBound !== false) {
+            toast("MySocial 훅이 켜졌어요. 지원 SNS 앱에서 자동 번역이 동작해요.");
+            return;
+          }
+          await native.openAccessibilitySettings();
+          toast("Android 설정에서 MySocial 접근성 서비스를 켜고 허용해 주세요.");
+        } catch (e) {
+          toast("MySocial 훅 설정을 열지 못했어요.");
+        } finally {
+          enableHookBtn.disabled = false;
+        }
+      });
+    }
   }
 
   // ---------- native status / permissions ----------

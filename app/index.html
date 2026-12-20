@@ -53,14 +53,14 @@
           <h2>SNS 자동 번역</h2>
           <span id="accessBadge" class="badge">확인 중</span>
         </div>
-        <p class="muted">카카오톡·라인·디스코드 등에서 대화를 감지해 자동으로 번역해요. 전체 번역이 켜져 있으면 상대 메시지는 내 언어로, 내 메시지는 상대 언어로 양방향 번역해 화면의 원문 위치에 바로 덮어 보여줘요(플로팅 카드로 화면을 가리지 않아요). 접근성 서비스가 켜져 있으면 실시간 관계 온도와 톤 경고도 함께 알려줘요.</p>
+        <p class="muted">내장 MySocial 훅(접근성 서비스)이 카카오톡·라인·디스코드 등에서 대화를 감지해 번역해요. 전체 번역이 켜져 있으면 상대 메시지는 내 언어로, 내 메시지는 상대 언어로 양방향 번역해 원문 위치에 보여줘요. LSPosed나 루트 권한은 필요하지 않아요.</p>
         <label class="switch translate-all-switch"><input type="checkbox" id="toggleTranslateAll"><span><b>전체 번역</b> 자동 ON/OFF</span></label>
         <p class="hint" id="translateAllHint">전체 번역을 켜면 지원 SNS 앱(카톡·라인·디스코드·텔레그램·왓츠앱·인스타그램 등)의 메시지가 말풍선 모양 그대로 내 언어로 바뀌어 보여요. 화면 캡처는 하지 않으며 비밀번호 입력창은 읽지 않아요.</p>
         <div class="row wrap">
-          <button class="btn primary" data-action="accessibility" type="button">접근성 서비스 켜기</button>
+          <button class="btn primary" id="enableMySocialHookBtn" type="button">MySocial 훅 켜기</button>
           <button class="btn ghost" data-action="overlay" type="button">오버레이 권한</button>
         </div>
-        <p class="hint" id="accessHint">Android 앱에서 사용할 수 있어요.</p>
+        <p class="hint" id="accessHint">MySocial 훅은 Android 접근성 권한을 사용해요. 처음 한 번은 Android 설정에서 직접 허용해야 해요.</p>
       </div>
 
       <div class="card" id="liveThermoCard">
@@ -218,7 +218,7 @@
           <span>상대 언어 (자동 번역·음성 인식)</span>
           <select id="setPartnerLang"></select>
         </label>
-        <label class="switch"><input type="checkbox" id="setTranslateAll"><span>전체 번역 (지원 SNS 앱 메시지를 말풍선 모양 그대로 자동 양방향 번역)</span></label>
+        <label class="switch"><input type="checkbox" id="setTranslateAll"><span>MySocial 훅: 전체 번역 (지원 SNS 앱 자동 양방향 번역)</span></label>
         <label class="switch"><input type="checkbox" id="setAllowOtherApps"><span>실시간 타 앱 번역 (SNS 외 앱의 화면 글자도 번역)</span></label>
         <p class="hint">켜면 SNS 외 앱에서도 보이는 글자를 실시간으로 번역해요. 은행·결제·문자/OTP·설정·시스템 화면과 비밀번호 입력창은 제외됩니다.</p>
         <p class="hint">일반 자동 번역은 MySocial APK만으로 동작해요. 앱이 허용하면 말풍선 텍스트를 직접 바꾸고, 아니면 번역을 같은 위치에 덧그려요. LSPosed는 필요하지 않아요.</p>
