@@ -89,6 +89,9 @@ kbd{padding:1px 5px;border-radius:5px;background:rgba(255,255,255,.09);border:1p
 .no-block{margin-top:16px;padding:14px 16px;border-radius:14px;background:rgba(84,214,208,.08);border:1px solid rgba(84,214,208,.3);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 .no-block p{margin:4px 0 0;color:var(--muted);font-size:13px;flex-basis:100%}
 .no-block a.btn{display:inline-flex;padding:10px 15px;border-radius:12px;text-decoration:none;font-weight:750;font-size:14px;color:#fff;background:linear-gradient(120deg,#0f766e,#0891b2);white-space:nowrap}
+.hook-advanced{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:rgba(11,16,32,.45)}
+.hook-advanced summary{cursor:pointer;font-size:13px;font-weight:750}
+.hook-advanced p{margin:9px 0;color:var(--muted);font-size:13px}
 .plat .blocked-link{display:inline-block;margin-top:10px;font-size:12px;font-weight:700;color:#fde68a;text-decoration:none;border-bottom:1px dashed rgba(253,230,138,.5)}
 footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding-top:30px;color:var(--muted);font-size:13px}
 footer a{color:var(--muted);margin-right:14px}
@@ -172,14 +175,18 @@ footer a{color:var(--muted);margin-right:14px}
           <ol>
             <li>아래 버튼으로 <code>mysocial.apk</code>를 내려받아요.</li>
             <li>파일을 열고 “출처를 알 수 없는 앱 설치”를 허용해요.</li>
-            <li>앱 설정 탭에서 접근성 서비스와 오버레이 권한을 켜면 모든 SNS에서 동작해요.</li>
-            <li>루팅 + LSPosed 기기는 훅 모듈 APK를 추가로 설치하면 말풍선 원문을 번역문으로 직접 바꿔요. (선택, 앱 업데이트 시 훅도 함께 업데이트)</li>
+            <li>MySocial 앱에서 <b>MySocial 훅 켜기</b>를 누르고 Android 설정에서 접근성 서비스를 직접 허용해요. (처음 한 번 시스템 동의가 필요해요)</li>
+            <li>앱이 텍스트 변경을 허용하면 말풍선을 직접 바꾸고, 허용하지 않으면 같은 위치에 번역을 덧그려요. LSPosed는 일반 사용에 필요하지 않아요.</li>
           </ol>
           <div class="btn-row">
             <a class="btn" href="/downloads/mysocial.apk" type="application/vnd.android.package-archive" download="mysocial.apk">APK 다운로드</a>
-            <a class="btn ghost" id="hookApkBtn" href="/downloads/mysocial-hook.apk" type="application/vnd.android.package-archive" download="mysocial-hook.apk">훅 모듈 APK (루팅·LSPosed 전용)</a>
             <a class="btn ghost" href="/app/">앱(PWA)으로 열기</a>
           </div>
+          <details class="hook-advanced">
+            <summary>고급 선택 기능: LSPosed 훅 모듈 (루팅 기기 전용)</summary>
+            <p>일반 MySocial 사용에는 필요하지 않아요. 일부 앱에서 접근성 텍스트 변경이 허용되지 않을 때 말풍선 텍스트를 직접 교체하려는 경우에만 사용해요. Android 보안 구조상 루팅과 LSPosed를 별도로 먼저 구성해야 하며, MySocial APK만 설치해서 자동으로 켤 수 없어요.</p>
+            <a class="btn ghost" id="hookApkBtn" href="/downloads/mysocial-hook.apk" type="application/vnd.android.package-archive" download="mysocial-hook.apk">선택 훅 모듈 APK 다운로드</a>
+          </details>
           <a class="blocked-link" href="#blocked-android">🚫 "기기 보호를 위해 앱이 차단되었습니다"가 뜨나요? 안내 보기 →</a>
         </div>
         <div class="plat" id="desktop">
