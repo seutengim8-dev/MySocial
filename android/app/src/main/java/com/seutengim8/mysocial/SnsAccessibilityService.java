@@ -103,6 +103,7 @@ public class SnsAccessibilityService extends AccessibilityService {
     private final LinkedHashMap<String, InlineView> inlineViews = new LinkedHashMap<>();
     private boolean scanScheduled = false;
     private boolean renderScheduled = false;
+    private boolean scrolling = false;
     private long pendingDelay = DEBOUNCE_MS;
     private String lastToneText = "";
     private boolean lastTranslateAll = true;
@@ -145,6 +146,7 @@ public class SnsAccessibilityService extends AccessibilityService {
         @Override
         public void run() {
             scanScheduled = false;
+            scrolling = false;
             pendingDelay = DEBOUNCE_MS;
             scan();
         }
@@ -262,10 +264,6 @@ public class SnsAccessibilityService extends AccessibilityService {
             scheduleScrollScan();
             return;
         }
-        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && isScrollSource(event)) {
-            scheduleScrollScan();
-            return;
-        }
         scheduleScan(DEBOUNCE_MS);
     }
 
@@ -275,35 +273,10 @@ public class SnsAccessibilityService extends AccessibilityService {
         inlineConv = pkg + "#" + convSeq;
     }
 
-    private boolean isScrollSource(AccessibilityEvent event) {
-        AccessibilityNodeInfo node = null;
-        try {
-            node = event.getSource();
-        } catch (Exception ignored) {
-            // source unavailable
-        }
-        int hops = 0;
-        while (node != null && hops < 8) {
-            if (node.isScrollable()) return true;
-            CharSequence cls = node.getClassName();
-            String name = cls == null ? "" : cls.toString();
-            if (name.contains("RecyclerView") || name.contains("ListView")
-                    || name.contains("GridView") || name.contains("ScrollView")) {
-                return true;
-            }
-            try {
-                node = node.getParent();
-            } catch (Exception ignored) {
-                return false;
-            }
-            hops++;
-        }
-        return false;
-    }
-
     private void scheduleScrollScan() {
         // hide cheaply (layer only, views are reused) so translations never trail the scroll,
         // then reposition once scrolling pauses
+        scrolling = true;
         hideInlineVisual();
         handler.removeCallbacks(scanRunnable);
         scanScheduled = true;
@@ -331,6 +304,7 @@ public class SnsAccessibilityService extends AccessibilityService {
         handler.removeCallbacks(renderRunnable);
         scanScheduled = false;
         renderScheduled = false;
+        scrolling = false;
         clearInline();
     }
 
@@ -674,6 +648,7 @@ public class SnsAccessibilityService extends AccessibilityService {
             entry.fromMe = fromMe;
             entry.bounds.set(bounds);
             entry.node = node;
+            entry.replaced = false; // original text is on screen again
             String cached = translationCache.get(cacheKey);
             if (cached != null) {
                 entry.translation = cached;
@@ -717,8 +692,8 @@ public class SnsAccessibilityService extends AccessibilityService {
     private boolean tryReplaceText(InlineEntry entry, String pkg, String translated) {
         if (entry == null || entry.node == null) return false;
         long now = System.currentTimeMillis();
-        Long last = replaceTried.get(entry.key);
-        if (last != null && now - last < 1500) return entry.replaced;
+        // tried before and the original is back: use the overlay instead
+        if (replaceTried.containsKey(entry.key)) return false;
         replaceTried.put(entry.key, now);
         try {
             AccessibilityNodeInfo node = entry.node;
@@ -735,6 +710,7 @@ public class SnsAccessibilityService extends AccessibilityService {
     }
 
     private void renderInline() {
+        if (scrolling) return;
         if (!AssistantPrefs.translateAll(this)) {
             hideInlineVisual();
             return;
